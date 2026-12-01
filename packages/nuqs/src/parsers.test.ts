@@ -386,6 +386,14 @@ describe('parsers', () => {
     ).toThrow()
   })
 
+  it('parseAsArrayOf round-trips items containing an encoded separator', () => {
+    const parser = parseAsArrayOf(parseAsString)
+    expect(testSerializeThenParse(parser, ['a%2Cb', 'c'])).toBe(true)
+    expect(testSerializeThenParse(parser, ['50%', '%25'])).toBe(true)
+    expect(parser.parse('a,b')).toStrictEqual(['a', 'b'])
+    expect(parser.parse('a%2Cb')).toStrictEqual(['a,b'])
+  })
+
   describe('parseAsNativeArrayOf', () => {
     it('serializes', () => {
       const parser = parseAsNativeArrayOf(parseAsString)
