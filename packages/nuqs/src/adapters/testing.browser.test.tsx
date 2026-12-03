@@ -143,3 +143,46 @@ describe('adapters/testing: update queue lifecycle', () => {
     }
   })
 })
+
+describe('adapters/testing: memory', () => {
+  it('keeps remembered search params isolated from onUrlUpdate payloads', async () => {
+    function Reader() {
+      const [value] = useQueryState('filter')
+      return <output>{value}</output>
+    }
+
+    function Writer() {
+      const [, setFilter] = useQueryState('filter')
+      const [showReader, setShowReader] = useState(false)
+      return (
+        <>
+          <button
+            onClick={async () => {
+              await setFilter('active')
+              setShowReader(true)
+            }}
+          >
+            Update
+          </button>
+          {showReader && <Reader />}
+        </>
+      )
+    }
+
+    await render(
+      <NuqsTestingAdapter
+        hasMemory
+        onUrlUpdate={({ searchParams, queryString }) => {
+          expect(queryString).toBe('?filter=active')
+          searchParams.set('filter', 'callback-only')
+        }}
+      >
+        <Writer />
+      </NuqsTestingAdapter>
+    )
+    await page.getByRole('button').click()
+    const result = page.getByRole('status')
+    await expect.element(result).toBeVisible()
+    expect(result.element().textContent).toBe('active')
+  })
+})
