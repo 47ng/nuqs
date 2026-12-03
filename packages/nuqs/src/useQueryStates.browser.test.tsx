@@ -580,7 +580,7 @@ describe('useQueryStates: rendering & bail-out', () => {
 describe('useQueryStates: urlKeys remapping', () => {
   it('reconciles state when two URL aliases are swapped', async () => {
     const { result, rerender } = await renderHook(
-      ({ swap }) =>
+      ({ swap = false }: { swap?: boolean } = {}) =>
         useQueryStates(
           { first: parseAsString, second: parseAsString },
           {
