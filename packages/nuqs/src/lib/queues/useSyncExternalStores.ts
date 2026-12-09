@@ -1,4 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react'
+import { compareQuery } from '../compare'
+import type { Query } from '../search-params'
 
 /**
  * Like `useSyncExternalStore`, but for subscribing to multiple keys.
@@ -14,40 +16,40 @@ import { useCallback, useRef, useSyncExternalStore } from 'react'
  * It will be called on the server and on the client, so it needs to handle both
  * environments.
  */
-export function useSyncExternalStores<T>(
+export function useSyncExternalStores<T extends Query | null | undefined>(
   keys: string[],
   subscribeKey: (key: string, callback: () => void) => () => void,
   getKeySnapshot: (key: string) => T
 ): Record<string, T> {
-  const snapshot = useCallback((): [string, Record<string, T>] => {
+  const keysId = keys.join(',')
+  const cacheRef = useRef<{ id: string; record: Record<string, T> }>(null)
+  const getSnapshot = useCallback((): Record<string, T> => {
+    const cache = cacheRef.current
+    if (
+      cache?.id === keysId &&
+      keys.every(key => compareQuery(cache.record[key], getKeySnapshot(key)))
+    ) {
+      return cache.record
+    }
     const record = Object.fromEntries(
       keys.map(key => [key, getKeySnapshot(key)])
     )
-    const cacheKey = JSON.stringify(record)
-    return [cacheKey, record]
-  }, [keys.join(','), getKeySnapshot])
-  const cacheRef = useRef<null | [string, Record<string, T>]>(null)
-  // Initialize the cache with the initial snapshot
-  if (cacheRef.current === null) {
-    cacheRef.current = snapshot()
+    cacheRef.current = { id: keysId, record }
+    return record
+  }, [keysId, getKeySnapshot])
+  if (!cacheRef.current) {
+    getSnapshot()
   }
   const subscribe = useCallback(
     (callback: () => void) => {
       const off = keys.map(key => subscribeKey(key, callback))
       return () => off.forEach(unsubscribe => unsubscribe())
     },
-    [keys.join(','), subscribeKey]
+    [keysId, subscribeKey]
   )
   return useSyncExternalStore<Record<string, T>>(
     subscribe,
-    () => {
-      const [cacheKey, record] = snapshot()
-      if (cacheRef.current![0] === cacheKey) {
-        return cacheRef.current![1]!
-      }
-      cacheRef.current = [cacheKey, record]
-      return record
-    },
-    () => cacheRef.current![1]!
+    getSnapshot,
+    () => cacheRef.current!.record
   )
 }
