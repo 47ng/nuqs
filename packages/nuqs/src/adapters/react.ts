@@ -74,19 +74,27 @@ function useNuqsReactAdapter(watchKeys: string[]): AdapterInterface {
   // required by useSyncExternalStore (Object.is bail-out),
   // and it preserves key isolation (a change to an unwatched key keeps the same ref,
   // so this hook doesn't re-render).
-  const cache = useRef<{ key: string; search: URLSearchParams } | null>(null)
-  function snapshot(source: string | URLSearchParams) {
+  const cache = useRef<{
+    source: string
+    keys: string
+    key: string
+    search: URLSearchParams
+  } | null>(null)
+  function snapshot(source: string) {
+    const keys = watchKeys.join(',')
+    if (cache.current?.source === source && cache.current.keys === keys) {
+      return cache.current.search
+    }
     const filteredSearch = filterSearchParams(
       new URLSearchParams(source),
       watchKeys,
       false
     )
     const key = filteredSearch.toString()
-    if (cache.current?.key === key) {
-      return cache.current.search
-    }
-    cache.current = { key, search: filteredSearch }
-    return filteredSearch
+    const search =
+      cache.current?.key === key ? cache.current.search : filteredSearch
+    cache.current = { source, keys, key, search }
+    return search
   }
   const searchParams = useSyncExternalStore(
     subscribe,
@@ -99,7 +107,7 @@ function useNuqsReactAdapter(watchKeys: string[]): AdapterInterface {
     // server-provided search string instead (eg: in Astro SSR, Inertia, Fastify,
     // Hono etc). React also renders from this snapshot when hydrating, so the
     // first client render matches the server markup, then re-syncs to location.
-    () => snapshot(serverSearch ?? '')
+    () => snapshot(serverSearch?.toString() ?? '')
   )
   const updateUrl = useMemo(
     () => generateUpdateUrlFn(fullPageNavigationOnShallowFalseUpdates),
