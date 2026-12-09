@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import type { Options } from './defs'
 import type { GenericParser } from './parsers'
 import { useQueryStates } from './useQueryStates'
@@ -19,6 +19,8 @@ export type UseQueryStateReturn<Parsed, Default> = [
     options?: Options
   ) => Promise<URLSearchParams>
 ]
+
+const identity = (value: any) => value
 
 // Overload type signatures ----------------------------------------------------
 // Note: the order of declaration matters (from the most specific to the least).
@@ -198,24 +200,20 @@ export function useQueryState<T = string>(
   } = {}
 ) {
   const {
-    parse = (x: any) => x as unknown as T,
+    parse = identity,
     type,
     serialize,
     eq,
     defaultValue,
     ...hookOptions
   } = options
-  const parser = {
-    parse,
-    type,
-    serialize,
-    eq,
-    defaultValue
-  } as GenericParser<T>
-  const [{ [key]: state }, setState] = useQueryStates(
-    { [key]: parser },
-    hookOptions
+  const keyMap = useMemo(
+    () => ({
+      [key]: { parse, type, serialize, eq, defaultValue } as GenericParser<T>
+    }),
+    [key, parse, type, serialize, eq, defaultValue]
   )
+  const [{ [key]: state }, setState] = useQueryStates(keyMap, hookOptions)
   const update = useCallback(
     (stateUpdater: React.SetStateAction<T | null>, callOptions: Options = {}) =>
       setState(
