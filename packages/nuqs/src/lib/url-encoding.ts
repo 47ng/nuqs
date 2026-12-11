@@ -1,15 +1,19 @@
 import { error } from './errors'
 
-// Characters that would break the key=value structure if left as-is in keys,
-// see https://github.com/47ng/nuqs/issues/599
+// Characters encoded in keys (see https://github.com/47ng/nuqs/issues/599):
+// - `&` and `=`, which would start a new pair or split the key from its value
+// - `#`, which would end the query string and start the fragment
+// - `+`, which would be decoded as a space
+// - `?`, encoded as a precaution (it is legal inside a query)
+// Unlike values, `%`, spaces and quotes are left as-is in keys.
 const unsafeKeyCharacters = /[#&+=?]/g
 // Characters encoded in values, everything else is kept readable:
-// - `%` so it can't read as an incomplete escape sequence
+// - `%` so it isn't decoded as part of an escape sequence (eg: `%41` -> `A`)
 // - `+` so it doesn't read as an encoded space, and spaces become `+`
-// - `#` and `&` as URI-reserved characters
+// - `#` and `&`, which would end the query string or start a new pair
 // - `"'<>` and backticks, which break URL detection on some platforms
 //   and would drop the tail end of the query string
-// - invisible ASCII control characters
+// - C0 control characters (U+0000 to U+001F)
 const unsafeValueCharacters = /[\x00-\x1F "#%&'+<>`]/g
 
 function encodeValueCharacter(char: string): string {
