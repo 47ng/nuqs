@@ -44,4 +44,10 @@ describe('filterSearchParams', () => {
     expect(filtered.getAll('tag')).toEqual(['a', 'b'])
     expect(filtered.has('x')).toBe(false)
   })
+
+  it('keeps the original order of interleaved multi-value watched keys', () => {
+    const search = new URLSearchParams('tag=a&sort=x&ignored=1&tag=b&sort=y')
+    const filtered = filterSearchParams(search, ['tag', 'sort'])
+    expect(filtered.toString()).toBe('tag=a&sort=x&tag=b&sort=y')
+  })
 })
