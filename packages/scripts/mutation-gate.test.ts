@@ -832,7 +832,10 @@ describe('mutation gate', () => {
   it('keeps report file names on one log line', () => {
     const candidate = reportWith([
       { id: 'node:0', status: 'Killed' },
-      ignored('node:1', 'ConditionalExpression', 'Reason')
+      {
+        ...ignored('node:1', 'ConditionalExpression', 'Reason'),
+        location: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } }
+      }
     ])
     candidate.files['src/a\n::warning::spoofed.ts'] =
       candidate.files['src/example.ts']!
@@ -843,7 +846,11 @@ describe('mutation gate', () => {
     )
 
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain('- src/a ::warning::spoofed.ts')
+    // The annotation keeps the exact path, escaped as a command property.
+    expect(result.stderr).toContain(
+      '::error file=src/a%0A%3A%3Awarning%3A%3Aspoofed.ts,line=1,col=1,'
+    )
+    expect(result.stderr).toContain('- src/a ::warning::spoofed.ts:1:1')
     expect(
       result.stderr.split('\n').some(line => line.startsWith('::warning'))
     ).toBe(false)
