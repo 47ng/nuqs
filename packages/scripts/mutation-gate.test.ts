@@ -253,6 +253,86 @@ describe('mutation gate', () => {
     ).toThrow('mutation scope changed')
   })
 
+  it.each([
+    ['node', 'browser', 'src/example.ts'],
+    ['browser', 'node', 'src/browser.ts']
+  ] as const)(
+    'allows moving a mutation file from %s to %s',
+    (from, to, file) => {
+      const candidateConfig = structuredClone(defaultConfig)
+      candidateConfig.scope[from].mutationFiles = []
+      candidateConfig.scope[to].mutationFiles.push(file)
+
+      expect(
+        compareMutationReports(
+          report(['Killed']),
+          report(['Killed'], candidateConfig)
+        )
+      ).toMatchObject({ pass: true, delta: 0 })
+    }
+  )
+
+  it('counts debt on a mutation file moved to another runtime', () => {
+    const candidateConfig = structuredClone(defaultConfig)
+    candidateConfig.scope.node.mutationFiles = []
+    candidateConfig.scope.browser.mutationFiles.push('src/example.ts')
+    // CI prefixes mutant ids with their runtime, so the ids change too.
+    const baseline = report(['Killed'])
+    baseline.files['src/example.ts']!.mutants[0]!.id = 'node:0'
+    const candidate = report(['Survived'], candidateConfig)
+    candidate.files['src/example.ts']!.mutants[0]!.id = 'browser:0'
+
+    expect(compareMutationReports(baseline, candidate)).toMatchObject({
+      pass: false,
+      delta: 1
+    })
+  })
+
+  it.each(['node', 'browser'] as const)(
+    'rejects dropping an existing %s mutation file from both runtimes',
+    runtime => {
+      const candidateConfig = structuredClone(defaultConfig)
+      candidateConfig.scope[runtime].mutationFiles = []
+
+      expect(() =>
+        compareMutationReports(
+          report(['Killed']),
+          report(['Killed'], candidateConfig)
+        )
+      ).toThrow(/^mutation scope lost 1 existing source file\(s\)$/)
+    }
+  )
+
+  it('rejects swapping a dropped mutation file for a new one', () => {
+    const candidateConfig = structuredClone(defaultConfig)
+    candidateConfig.scope.sourceFiles.push('src/new.ts')
+    candidateConfig.scope.node.mutationFiles = []
+    candidateConfig.scope.browser.mutationFiles.push('src/new.ts')
+
+    expect(() =>
+      compareMutationReports(
+        report(['Killed']),
+        report(['Killed'], candidateConfig)
+      )
+    ).toThrow(/^mutation scope lost 1 existing source file\(s\)$/)
+  })
+
+  it('allows mutation files to disappear with a deleted source file', () => {
+    const candidateConfig = structuredClone(defaultConfig)
+    candidateConfig.scope.sourceFiles =
+      candidateConfig.scope.sourceFiles.filter(
+        file => file !== 'src/browser.ts'
+      )
+    candidateConfig.scope.browser.mutationFiles = []
+
+    expect(
+      compareMutationReports(
+        report(['Killed']),
+        report(['Killed'], candidateConfig)
+      )
+    ).toMatchObject({ pass: true, delta: 0 })
+  })
+
   it('allows tests to be renamed or added within an executed test file', () => {
     const candidateConfig = structuredClone(defaultConfig)
     candidateConfig.scope.node.executedTests = [
@@ -306,6 +386,21 @@ describe('mutation gate', () => {
         report(['Killed'], candidateConfig)
       )
     ).toThrow('browser mutation scope lost 1 executed test')
+  })
+
+  it('rejects moving an executed test file to another runtime', () => {
+    const candidateConfig = structuredClone(defaultConfig)
+    candidateConfig.scope.browser.executedTests.push(
+      ...candidateConfig.scope.node.executedTests
+    )
+    candidateConfig.scope.node.executedTests = []
+
+    expect(() =>
+      compareMutationReports(
+        report(['Killed']),
+        report(['Killed'], candidateConfig)
+      )
+    ).toThrow('node mutation scope lost 1 executed test')
   })
 
   it('rejects losing one of several tests in an existing file', () => {

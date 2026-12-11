@@ -268,6 +268,10 @@ function scopeSettings(scope: MutationScope): unknown {
   }
 }
 
+function mutationFiles(scope: MutationScope): string[] {
+  return [...scope.node.mutationFiles, ...scope.browser.mutationFiles]
+}
+
 function executedTestFiles(tests: string[]): string[] {
   return tests.map(test => {
     const separator = test.indexOf('\0')
@@ -316,16 +320,23 @@ export function compareMutationReports(
   ) {
     throw new Error('mutation scope changed')
   }
+  // Source files may move between runtimes, but must stay mutated in one.
+  const candidateMutationFiles = new Set(
+    mutationFiles(candidateReport.config.scope)
+  )
+  const missingMutationFiles = new Set(
+    mutationFiles(baselineReport.config.scope).filter(
+      file =>
+        !candidateMutationFiles.has(file) &&
+        candidateReport.config.scope.sourceFiles.includes(file)
+    )
+  )
+  if (missingMutationFiles.size > 0) {
+    throw new Error(
+      `mutation scope lost ${missingMutationFiles.size} existing source file(s)`
+    )
+  }
   for (const runtime of ['node', 'browser'] as const) {
-    const missingMutationFiles = difference(
-      baselineReport.config.scope[runtime].mutationFiles,
-      candidateReport.config.scope[runtime].mutationFiles
-    ).filter(file => candidateReport.config.scope.sourceFiles.includes(file))
-    if (missingMutationFiles.length > 0) {
-      throw new Error(
-        `${runtime} mutation scope lost ${missingMutationFiles.length} existing source file(s)`
-      )
-    }
     const missingTests = difference(
       executedTestFiles(baselineReport.config.scope[runtime].executedTests),
       executedTestFiles(candidateReport.config.scope[runtime].executedTests)
