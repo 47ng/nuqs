@@ -43,6 +43,14 @@ describe('compare', () => {
       expect(compareQuery(null, [])).toBe(false)
       expect(compareQuery([], null)).toBe(false)
     })
+    it('should compare undefined only with undefined', () => {
+      expect(compareQuery(undefined, undefined)).toBe(true)
+      expect(compareQuery(undefined, null)).toBe(false)
+      expect(compareQuery(null, undefined)).toBe(false)
+      expect(compareQuery(undefined, 'a')).toBe(false)
+      expect(compareQuery(['a'], undefined)).toBe(false)
+      expect(compareQuery(undefined, [])).toBe(false)
+    })
   })
   describe('arrays', () => {
     it('should return true for equal arrays', () => {
