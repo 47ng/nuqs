@@ -14,6 +14,10 @@ export const browserProjects = [
       'src/useQueryStates.discarded-reconcile.browser.test.tsx',
       'src/useQueryStates.lagging-adapter.browser.test.tsx'
     ]
+  },
+  {
+    mutate: 'src/lib/url-encoding.ts',
+    testFiles: ['src/lib/url-encoding.browser.test.ts']
   }
 ]
 
