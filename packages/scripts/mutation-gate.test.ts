@@ -234,34 +234,57 @@ describe('mutation gate', () => {
     ).toMatchObject({ debt: 1, excluded: 0, ignored: 1 })
   })
 
-  it.each(['0', 'deno:0', 'node-0', ':0', 'Node:0'])(
-    'counts excluded-mutator mutants with unrecognised id %j',
-    id => {
-      expect(
-        summarizeMutationReport(reportWith([ignored(id, 'BooleanLiteral')]))
-      ).toMatchObject({ debt: 1, excluded: 0, ignored: 1 })
-    }
-  )
-
-  it('judges excluded mutators per runtime', () => {
-    const config = structuredClone(defaultConfig)
-    config.scope.node.excludedMutations = ['BooleanLiteral']
-    config.scope.browser.excludedMutations = ['StringLiteral']
-
+  it.each([
+    ['without a status reason', undefined],
+    ['with any status reason', 'Some other reason']
+  ])('exempts excluded-mutator mutants %s', (_, statusReason) => {
     expect(
       summarizeMutationReport(
-        reportWith(
-          [
-            ignored('node:0', 'BooleanLiteral'),
-            ignored('node:1', 'StringLiteral'),
-            ignored('browser:2', 'BooleanLiteral'),
-            ignored('browser:3', 'StringLiteral')
-          ],
-          config
-        )
+        reportWith([
+          {
+            id: 'node:0',
+            status: 'Ignored',
+            mutatorName: 'BooleanLiteral',
+            ...(statusReason !== undefined && { statusReason })
+          }
+        ])
       )
-    ).toMatchObject({ debt: 2, excluded: 2, ignored: 2, total: 4 })
+    ).toMatchObject({ debt: 0, excluded: 1, ignored: 0 })
   })
+
+  it.each([
+    '0',
+    'deno:0',
+    'node-0',
+    ':0',
+    'Node:0',
+    'nodeX:0',
+    'browsers:0',
+    'x-node:0',
+    'deno:node:0'
+  ])('counts excluded-mutator mutants with unrecognised id %j', id => {
+    expect(
+      summarizeMutationReport(reportWith([ignored(id, 'BooleanLiteral')]))
+    ).toMatchObject({ debt: 1, excluded: 0, ignored: 1 })
+  })
+
+  it.each([
+    ['node:0', 'BooleanLiteral', { debt: 0, excluded: 1, ignored: 0 }],
+    ['node:0', 'StringLiteral', { debt: 1, excluded: 0, ignored: 1 }],
+    ['browser:0', 'BooleanLiteral', { debt: 1, excluded: 0, ignored: 1 }],
+    ['browser:0', 'StringLiteral', { debt: 0, excluded: 1, ignored: 0 }]
+  ])(
+    'judges %s %s against its own runtime exclusions',
+    (id, mutatorName, expected) => {
+      const config = structuredClone(defaultConfig)
+      config.scope.node.excludedMutations = ['BooleanLiteral']
+      config.scope.browser.excludedMutations = ['StringLiteral']
+
+      expect(
+        summarizeMutationReport(reportWith([ignored(id, mutatorName)], config))
+      ).toMatchObject(expected)
+    }
+  )
 
   it('passes when the candidate only adds ignored mutants of excluded mutators', () => {
     const baseline = reportWith([
@@ -490,6 +513,26 @@ describe('mutation gate', () => {
     ).toThrow('mutation scope changed')
   })
 
+  it.each(['node', 'browser'] as const)(
+    'rejects excluding another mutator in the %s runtime',
+    runtime => {
+      // Excluded mutators are exempt from debt, so widening the list must fail.
+      const baseline = reportWith([
+        { id: `${runtime}:0`, status: 'Survived', mutatorName: 'Regex' }
+      ])
+      const candidateConfig = excludedConfig()
+      candidateConfig.scope[runtime].excludedMutations.push('Regex')
+      const candidate = reportWith(
+        [ignored(`${runtime}:0`, 'Regex')],
+        candidateConfig
+      )
+
+      expect(() => compareMutationReports(baseline, candidate)).toThrow(
+        'mutation scope changed'
+      )
+    }
+  )
+
   it.each([
     ['node', 'browser', 'src/example.ts'],
     ['browser', 'node', 'src/browser.ts']
@@ -712,6 +755,14 @@ describe('mutation gate', () => {
     candidate.files['src/example.ts']!.mutants[0]!.status = 'Pending'
 
     expect(() => summarizeMutationReport(candidate)).toThrow(
+      'unknown mutant status: Pending'
+    )
+  })
+
+  it('fails closed on unknown statuses of excluded mutators', () => {
+    const mutant = { ...ignored('node:0', 'BooleanLiteral'), status: 'Pending' }
+
+    expect(() => summarizeMutationReport(reportWith([mutant]))).toThrow(
       'unknown mutant status: Pending'
     )
   })
