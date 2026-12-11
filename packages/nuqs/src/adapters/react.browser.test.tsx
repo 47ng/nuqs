@@ -182,6 +182,10 @@ describe('adapters/react: serverSearch', () => {
 })
 
 describe('adapters/react: watched keys', () => {
+  const initialUrl = location.href
+  afterEach(() => {
+    history.replaceState(null, '', initialUrl)
+  })
   const pairParsers = { x: parseAsString, y: parseAsString }
   function Pair({ urlKeys }: { urlKeys: UrlKeys<typeof pairParsers> }) {
     const [{ x, y }] = useQueryStates(pairParsers, { urlKeys })
