@@ -96,23 +96,24 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   const cachedKeyMapRef = useRef(keyMap)
   const cachedKeyMap = cachedKeyMapRef.current
   const stableKeyMap =
-    JSON.stringify(Object.entries(cachedKeyMap), omitDefaultValue) ===
+    cachedKeyMap === keyMap ||
+    (JSON.stringify(Object.entries(cachedKeyMap), omitDefaultValue) ===
       JSON.stringify(Object.entries(keyMap), omitDefaultValue) &&
-    Object.entries(keyMap).every(([key, parser]) => {
-      if (cachedKeyMap[key]?.startTransition !== parser.startTransition) {
-        return false
-      }
-      const previousDefault = cachedKeyMap[key]?.defaultValue
-      const currentDefault = parser.defaultValue
-      if (Object.is(previousDefault, currentDefault)) {
-        return true
-      }
-      return (
-        previousDefault !== undefined &&
-        currentDefault !== undefined &&
-        parser.eq?.(previousDefault, currentDefault) === true
-      )
-    })
+      Object.entries(keyMap).every(([key, parser]) => {
+        if (cachedKeyMap[key]?.startTransition !== parser.startTransition) {
+          return false
+        }
+        const previousDefault = cachedKeyMap[key]?.defaultValue
+        const currentDefault = parser.defaultValue
+        if (Object.is(previousDefault, currentDefault)) {
+          return true
+        }
+        return (
+          previousDefault !== undefined &&
+          currentDefault !== undefined &&
+          parser.eq?.(previousDefault, currentDefault) === true
+        )
+      }))
       ? cachedKeyMap
       : keyMap
   cachedKeyMapRef.current = stableKeyMap
