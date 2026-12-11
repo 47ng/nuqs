@@ -26,7 +26,7 @@ export function renderQueryString(search: URLSearchParams): string {
     return ''
   }
   let queryString = ''
-  for (const [key, value] of search) {
+  for (const [key, value] of search.entries()) {
     queryString +=
       (queryString ? '&' : '?') +
       key.replace(unsafeKeyCharacters, encodeURIComponent) +
