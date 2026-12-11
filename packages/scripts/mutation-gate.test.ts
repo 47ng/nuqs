@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   compareMutationReports,
+  formatIgnoredMutants,
+  formatSummary,
   formatUndetectedMutants,
   mergeBaselineReports,
   summarizeMutationReport,
@@ -56,16 +58,56 @@ const defaultConfig = {
     ],
     node: {
       mutationFiles: ['src/example.ts'],
-      excludedMutations: [],
+      excludedMutations: [] as string[],
       ignorePatterns: [],
       executedTests: ['src/example.test.ts\0test']
     },
     browser: {
       mutationFiles: ['src/browser.ts'],
-      excludedMutations: [],
+      excludedMutations: [] as string[],
       ignorePatterns: [],
       executedTests: ['src/browser.test.ts\0test']
     }
+  }
+}
+
+const excludedMutations = [
+  'ArrayDeclaration',
+  'ArrowFunction',
+  'BlockStatement',
+  'BooleanLiteral',
+  'ObjectLiteral',
+  'StringLiteral'
+]
+
+function excludedConfig(): MutationReport['config'] {
+  const config = structuredClone(defaultConfig)
+  config.scope.node.excludedMutations = [...excludedMutations]
+  config.scope.browser.excludedMutations = [...excludedMutations]
+  return config
+}
+
+type Mutant = MutationReport['files'][string]['mutants'][number]
+
+function reportWith(
+  mutants: Mutant[],
+  config: MutationReport['config'] = excludedConfig()
+): MutationReport {
+  const result = report([], config)
+  result.files['src/example.ts']!.mutants = mutants
+  return result
+}
+
+function ignored(
+  id: string,
+  mutatorName?: string,
+  statusReason = `Ignored because of excluded mutation "${mutatorName}"`
+): Mutant {
+  return {
+    id,
+    status: 'Ignored',
+    statusReason,
+    ...(mutatorName !== undefined && { mutatorName })
   }
 }
 
@@ -120,6 +162,7 @@ describe('mutation gate', () => {
       debt: 3,
       detected: 2,
       errors: 0,
+      excluded: 0,
       ignored: 1,
       killed: 1,
       noCoverage: 1,
@@ -128,6 +171,223 @@ describe('mutation gate', () => {
       total: 5,
       undetected: 2
     })
+  })
+
+  it.each(['node', 'browser'])(
+    'exempts ignored %s mutants of globally excluded mutators from debt',
+    runtime => {
+      const summary = summarizeMutationReport(
+        reportWith(
+          excludedMutations.map((mutator, index) =>
+            ignored(`${runtime}:${index}`, mutator)
+          )
+        )
+      )
+      expect(summary).toMatchObject({
+        debt: 0,
+        excluded: excludedMutations.length,
+        ignored: 0,
+        total: excludedMutations.length
+      })
+    }
+  )
+
+  it('counts disable comments even when they mimic the excluded wording', () => {
+    expect(
+      summarizeMutationReport(
+        reportWith([
+          ignored(
+            'node:0',
+            'ConditionalExpression',
+            'Ignored because of excluded mutation "BooleanLiteral"'
+          )
+        ])
+      )
+    ).toMatchObject({ debt: 1, excluded: 0, ignored: 1 })
+  })
+
+  it('counts static mutants', () => {
+    expect(
+      summarizeMutationReport(
+        reportWith([
+          ignored(
+            'browser:0',
+            'EqualityOperator',
+            'Static mutant (and "ignoreStatic" was enabled)'
+          )
+        ])
+      )
+    ).toMatchObject({ debt: 1, excluded: 0, ignored: 1 })
+  })
+
+  it('counts ignored mutants without a mutator name', () => {
+    expect(
+      summarizeMutationReport(
+        reportWith([
+          ignored(
+            'node:0',
+            undefined,
+            'Ignored because of excluded mutation "BooleanLiteral"'
+          )
+        ])
+      )
+    ).toMatchObject({ debt: 1, excluded: 0, ignored: 1 })
+  })
+
+  it.each([
+    ['without a status reason', undefined],
+    ['with any status reason', 'Some other reason']
+  ])('exempts excluded-mutator mutants %s', (_, statusReason) => {
+    expect(
+      summarizeMutationReport(
+        reportWith([
+          {
+            id: 'node:0',
+            status: 'Ignored',
+            mutatorName: 'BooleanLiteral',
+            ...(statusReason !== undefined && { statusReason })
+          }
+        ])
+      )
+    ).toMatchObject({ debt: 0, excluded: 1, ignored: 0 })
+  })
+
+  it.each([
+    '0',
+    'deno:0',
+    'node-0',
+    ':0',
+    'Node:0',
+    'nodeX:0',
+    'browsers:0',
+    'x-node:0',
+    'deno:node:0'
+  ])('counts excluded-mutator mutants with unrecognised id %j', id => {
+    expect(
+      summarizeMutationReport(reportWith([ignored(id, 'BooleanLiteral')]))
+    ).toMatchObject({ debt: 1, excluded: 0, ignored: 1 })
+  })
+
+  it.each([
+    ['node:0', 'BooleanLiteral', { debt: 0, excluded: 1, ignored: 0 }],
+    ['node:0', 'StringLiteral', { debt: 1, excluded: 0, ignored: 1 }],
+    ['browser:0', 'BooleanLiteral', { debt: 1, excluded: 0, ignored: 1 }],
+    ['browser:0', 'StringLiteral', { debt: 0, excluded: 1, ignored: 0 }]
+  ])(
+    'judges %s %s against its own runtime exclusions',
+    (id, mutatorName, expected) => {
+      const config = structuredClone(defaultConfig)
+      config.scope.node.excludedMutations = ['BooleanLiteral']
+      config.scope.browser.excludedMutations = ['StringLiteral']
+
+      expect(
+        summarizeMutationReport(reportWith([ignored(id, mutatorName)], config))
+      ).toMatchObject(expected)
+    }
+  )
+
+  it('passes when the candidate only adds ignored mutants of excluded mutators', () => {
+    const baseline = reportWith([
+      { id: 'node:0', status: 'Survived' },
+      ignored('node:1', 'ConditionalExpression', 'Reason')
+    ])
+    const candidate = reportWith([
+      { id: 'node:0', status: 'Survived' },
+      ignored('node:1', 'ConditionalExpression', 'Reason'),
+      ignored('node:2', 'ArrowFunction'),
+      ignored('node:3', 'ArrayDeclaration'),
+      ignored('browser:4', 'BlockStatement')
+    ])
+
+    const result = compareMutationReports(baseline, candidate)
+    expect(result).toMatchObject({
+      pass: true,
+      delta: 0,
+      baseline: { debt: 2, excluded: 0, ignored: 1, total: 2 },
+      candidate: { debt: 2, excluded: 3, ignored: 1, total: 5 }
+    })
+    expect(result.candidateIgnored.map(mutant => mutant.id)).toEqual(['node:1'])
+  })
+
+  it('lists counted ignored mutants when a disable comment adds debt', () => {
+    const baseline = reportWith([{ id: 'node:0', status: 'Killed' }])
+    const candidate = reportWith([
+      {
+        ...ignored(
+          'node:0',
+          'ConditionalExpression',
+          'Ignored because of excluded mutation "BooleanLiteral"'
+        ),
+        location: {
+          end: { line: 2, column: 12 },
+          start: { line: 2, column: 3 }
+        },
+        replacement: 'true'
+      },
+      ignored('node:1', 'BooleanLiteral')
+    ])
+    candidate.files['src/example.ts']!.source = '\n  value > 0\n'
+
+    const result = compareMutationReports(baseline, candidate)
+    expect(result).toMatchObject({ pass: false, delta: 1 })
+    expect(result.candidateUndetected).toEqual([])
+    expect(result.candidateIgnored).toStrictEqual([
+      {
+        file: 'src/example.ts',
+        id: 'node:0',
+        location: {
+          end: { line: 2, column: 12 },
+          start: { line: 2, column: 3 }
+        },
+        mutatorName: 'ConditionalExpression',
+        original: 'value > 0',
+        replacement: 'true',
+        status: 'Ignored',
+        statusReason: 'Ignored because of excluded mutation "BooleanLiteral"'
+      }
+    ])
+    const formatted = formatIgnoredMutants(
+      result.candidateIgnored,
+      'https://github.com/47ng/nuqs/blob/deadbeef',
+      'packages/nuqs'
+    )
+    expect(formatted).toBe(
+      [
+        'Candidate ignored mutants counted as debt:',
+        '::error file=packages/nuqs/src/example.ts,line=2,col=3,title=Ignored mutant::ConditionalExpression Ignored%0AReason: Ignored because of excluded mutation "BooleanLiteral"%0AOriginal: value > 0%0AMutated: true',
+        '- src/example.ts:2:3 [ConditionalExpression] Ignored mutant (counted as debt)',
+        '  Source: https://github.com/47ng/nuqs/blob/deadbeef/packages/nuqs/src/example.ts#L2',
+        '  Reason: Ignored because of excluded mutation "BooleanLiteral"',
+        '  Original: value > 0',
+        '  Mutated: true',
+        ''
+      ].join('\n')
+    )
+  })
+
+  it('reports counted and exempt ignored totals separately', () => {
+    const result = compareMutationReports(
+      reportWith([
+        { id: 'node:0', status: 'Survived' },
+        ignored('node:1', 'BooleanLiteral')
+      ]),
+      reportWith([
+        { id: 'node:0', status: 'NoCoverage' },
+        ignored('node:1', 'BooleanLiteral'),
+        ignored('node:2', 'ObjectLiteral'),
+        ignored('node:3', 'LogicalOperator', 'Disabled on purpose')
+      ])
+    )
+
+    expect(formatSummary(result, 'increased by 1')).toBe(
+      [
+        'Mutation debt increased by 1: 1 → 2 survived, uncovered, or counted ignored mutants.',
+        'Undetected mutants: 1 → 1.',
+        'Ignored mutants counted as debt: 0 → 1.',
+        'Ignored mutants of excluded mutators (not counted): 1 → 2.',
+        ''
+      ].join('\n')
+    )
   })
 
   it('fails when a timed-out mutant starts surviving', () => {
@@ -252,6 +512,26 @@ describe('mutation gate', () => {
       )
     ).toThrow('mutation scope changed')
   })
+
+  it.each(['node', 'browser'] as const)(
+    'rejects excluding another mutator in the %s runtime',
+    runtime => {
+      // Excluded mutators are exempt from debt, so widening the list must fail.
+      const baseline = reportWith([
+        { id: `${runtime}:0`, status: 'Survived', mutatorName: 'Regex' }
+      ])
+      const candidateConfig = excludedConfig()
+      candidateConfig.scope[runtime].excludedMutations.push('Regex')
+      const candidate = reportWith(
+        [ignored(`${runtime}:0`, 'Regex')],
+        candidateConfig
+      )
+
+      expect(() => compareMutationReports(baseline, candidate)).toThrow(
+        'mutation scope changed'
+      )
+    }
+  )
 
   it.each([
     ['node', 'browser', 'src/example.ts'],
@@ -479,11 +759,181 @@ describe('mutation gate', () => {
     )
   })
 
+  it('fails closed on unknown statuses of excluded mutators', () => {
+    const mutant = { ...ignored('node:0', 'BooleanLiteral'), status: 'Pending' }
+
+    expect(() => summarizeMutationReport(reportWith([mutant]))).toThrow(
+      'unknown mutant status: Pending'
+    )
+  })
+
   it('exits successfully when mutation debt does not increase', () => {
     const result = runGate(report(['Killed']), report(['Killed']))
     expect(result.error, result.stderr).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('Mutation debt stayed identical')
+  })
+
+  it('prints ignored totals and lists counted ignored mutants on failure', () => {
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      reportWith([
+        { id: 'node:0', status: 'Survived' },
+        ignored('browser:1', 'StringLiteral'),
+        ignored('browser:2', 'EqualityOperator', 'Static mutant')
+      ])
+    )
+
+    expect(result.error, result.stderr).toBeUndefined()
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('Mutation debt increased by 2: 0 → 2')
+    expect(result.stderr).toContain('Ignored mutants counted as debt: 0 → 1.')
+    expect(result.stderr).toContain(
+      'Ignored mutants of excluded mutators (not counted): 0 → 1.'
+    )
+    expect(result.stderr).toContain(
+      'Candidate undetected mutants:\n- src/example.ts [Unknown mutation] Undetected mutant (survived)'
+    )
+    expect(result.stderr).toContain(
+      'Candidate ignored mutants counted as debt:\n- src/example.ts [EqualityOperator] Ignored mutant (counted as debt)\n  Reason: Static mutant'
+    )
+    expect(result.stderr).not.toContain('StringLiteral')
+    // GitHub keeps only the first annotations: the short list comes first.
+    expect(
+      result.stderr.indexOf('Candidate ignored mutants counted as debt:')
+    ).toBeLessThan(result.stderr.indexOf('Candidate undetected mutants:'))
+  })
+
+  it('annotates counted ignored mutants before undetected ones', () => {
+    const location = {
+      start: { line: 1, column: 1 },
+      end: { line: 1, column: 2 }
+    }
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      reportWith([
+        { id: 'node:0', status: 'Survived', location },
+        {
+          ...ignored('browser:1', 'EqualityOperator', 'Static mutant'),
+          location
+        }
+      ])
+    )
+
+    expect(result.status).toBe(1)
+    const annotations = result.stderr
+      .split('\n')
+      .filter(line => line.startsWith('::error'))
+    expect(annotations).toHaveLength(2)
+    expect(annotations[0]).toContain('title=Ignored mutant')
+    expect(annotations[1]).toContain('title=Undetected mutant')
+  })
+
+  it('keeps report file names on one log line', () => {
+    const candidate = reportWith([
+      { id: 'node:0', status: 'Killed' },
+      {
+        ...ignored('node:1', 'ConditionalExpression', 'Reason'),
+        location: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } }
+      }
+    ])
+    candidate.files['src/a\n::warning::spoofed.ts'] =
+      candidate.files['src/example.ts']!
+    delete candidate.files['src/example.ts']
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      candidate
+    )
+
+    expect(result.status).toBe(1)
+    // The annotation keeps the exact path, escaped as a command property.
+    expect(result.stderr).toContain(
+      '::error file=src/a%0A%3A%3Awarning%3A%3Aspoofed.ts,line=1,col=1,'
+    )
+    expect(result.stderr).toContain('- src/a ::warning::spoofed.ts:1:1')
+    expect(
+      result.stderr.split('\n').some(line => line.startsWith('::warning'))
+    ).toBe(false)
+  })
+
+  it('skips the annotation of a file path spelling a legacy command', () => {
+    const candidate = reportWith([
+      { id: 'node:0', status: 'Killed' },
+      {
+        ...ignored('node:1', 'ConditionalExpression', 'Reason'),
+        location: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } }
+      }
+    ])
+    candidate.files['src/a##[tag].ts'] = candidate.files['src/example.ts']!
+    delete candidate.files['src/example.ts']
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      candidate
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).not.toContain('::error')
+    expect(result.stderr).not.toContain('##[')
+    expect(result.stderr).toContain('- src/a#\u200b#[tag].ts:1:1')
+  })
+
+  it('does not echo workflow commands from report errors', () => {
+    const candidate = report(['Killed'])
+    candidate.files['src/example.ts']!.mutants[0]!.status =
+      'Pending\n::warning::##[error]spoofed'
+    const result = runGate(report(['Killed']), candidate)
+
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain('unknown mutant status: Pending')
+    expect(result.stderr).not.toContain('##[')
+    expect(
+      result.stderr.split('\n').some(line => line.startsWith('::warning'))
+    ).toBe(false)
+  })
+
+  it('does not echo workflow commands from free-text mutant fields', () => {
+    const reason = 'Quoting ##[warning]spoofed in a disable comment'
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      reportWith([
+        { id: 'node:0', status: 'Killed' },
+        {
+          ...ignored('node:1', 'ConditionalExpression', reason),
+          location: {
+            start: { line: 1, column: 1 },
+            end: { line: 1, column: 2 }
+          },
+          replacement: '"##[error]spoofed"'
+        }
+      ])
+    )
+
+    expect(result.error, result.stderr).toBeUndefined()
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('::error file=src/example.ts')
+    expect(result.stderr).toContain('Reason: Quoting #')
+    expect(result.stdout).not.toContain('##[')
+    expect(result.stderr).not.toContain('##[')
+    const json = JSON.parse(result.stdout)
+    expect(json.candidateIgnored[0].statusReason).toBe(reason)
+    expect(json.candidateIgnored[0].replacement).toBe('"##[error]spoofed"')
+  })
+
+  it('prints ignored totals when mutation debt does not increase', () => {
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      reportWith([
+        { id: 'node:0', status: 'Killed' },
+        ignored('node:1', 'ArrowFunction')
+      ])
+    )
+
+    expect(result.error, result.stderr).toBeUndefined()
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('Mutation debt stayed identical: 0 → 0')
+    expect(result.stdout).toContain(
+      'Ignored mutants of excluded mutators (not counted): 0 → 1.'
+    )
   })
 
   it('exits with failure and forwards source-link settings for new debt', () => {
