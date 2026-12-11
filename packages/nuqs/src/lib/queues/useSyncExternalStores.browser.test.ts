@@ -157,4 +157,16 @@ describe('useSyncExternalStores', () => {
     })
     expect(result.current).toStrictEqual({ a: '0', b: undefined })
   })
+  it('should not mistake keys containing commas for a different key list', async () => {
+    const useTest = ({ keys = ['a,b'] }: { keys?: string[] } = {}) =>
+      useSyncExternalStores(
+        keys,
+        () => () => {},
+        () => undefined
+      )
+    const { result, rerender } = await renderHook(useTest)
+    expect(result.current).toStrictEqual({ 'a,b': undefined })
+    await rerender({ keys: ['a', 'b'] })
+    expect(result.current).toStrictEqual({ a: undefined, b: undefined })
+  })
 })

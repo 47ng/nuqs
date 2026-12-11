@@ -21,7 +21,8 @@ export function useSyncExternalStores<T extends Query | null | undefined>(
   subscribeKey: (key: string, callback: () => void) => () => void,
   getKeySnapshot: (key: string) => T
 ): Record<string, T> {
-  const keysId = keys.join(',')
+  // Not keys.join(','): ['a,b'] and ['a', 'b'] would share an id.
+  const keysId = JSON.stringify(keys)
   const cacheRef = useRef<{ id: string; record: Record<string, T> }>(null)
   const getSnapshot = useCallback((): Record<string, T> => {
     const cache = cacheRef.current
