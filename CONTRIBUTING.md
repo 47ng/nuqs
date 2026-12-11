@@ -96,8 +96,11 @@ pnpm mutation
 
 The report is written to `packages/nuqs/reports/mutation/`. The `Mutation debt`
 check compares fresh, complete reports and fails when a change increases debt
-relative to its base. It also rejects incompatible mutation setups. Ignored
-mutants count as debt.
+relative to its base. It also rejects incompatible mutation setups. Debt counts
+survived and uncovered mutants, plus ignored mutants such as `// Stryker disable`
+comments and static mutants. Mutants of the mutators excluded globally in
+`packages/nuqs/stryker.shared.config.mjs` are never run, so they don't count.
+That list is pinned by the check.
 
 ## Opening issues
 

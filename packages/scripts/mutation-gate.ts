@@ -7,6 +7,7 @@ import { z } from 'zod'
 const DETECTED_STATUSES = new Set(['Killed', 'Timeout'])
 const UNDETECTED_STATUSES = new Set(['Survived', 'NoCoverage'])
 const ERROR_STATUSES = new Set(['CompileError', 'RuntimeError'])
+const RUNTIMES = ['node', 'browser'] as const
 
 export type MutantStatus =
   | 'Killed'
@@ -46,6 +47,7 @@ export type MutationReport = {
         mutatorName?: string
         replacement?: string
         status: MutantStatus
+        statusReason?: string
       }>
     }
   >
@@ -89,7 +91,9 @@ const mutationReportSchema: z.ZodType<MutationReport> = z.object({
             .optional(),
           mutatorName: z.string().optional(),
           replacement: z.string().optional(),
-          status: z.string()
+          status: z.string(),
+          // Display only: disable comments can put any text here.
+          statusReason: z.string().optional()
         })
       )
     })
@@ -109,6 +113,9 @@ type MutationSummary = {
   debt: number
   detected: number
   errors: number
+  /** Ignored mutants of globally excluded mutators, exempt from debt. */
+  excluded: number
+  /** Ignored mutants counted as debt (disable comments, static mutants…). */
   ignored: number
   killed: number
   noCoverage: number
@@ -118,7 +125,7 @@ type MutationSummary = {
   undetected: number
 }
 
-export type UndetectedMutant = {
+export type DebtMutant = {
   file: string
   id: string
   location?: {
@@ -129,6 +136,33 @@ export type UndetectedMutant = {
   original?: string
   replacement?: string
   status: MutantStatus
+  statusReason?: string
+}
+
+type ReportMutant = MutationReport['files'][string]['mutants'][number]
+
+/**
+ * Stryker never runs mutants of globally excluded mutators, so no test can
+ * kill them. The exclusion list is pinned by the compared scope settings.
+ * The decision deliberately ignores `statusReason`: a disable comment's
+ * reason is free text and could mimic Stryker's excluded-mutation wording.
+ */
+function isExcludedMutant(mutant: ReportMutant, scope: MutationScope): boolean {
+  if (mutant.status !== 'Ignored' || mutant.mutatorName === undefined) {
+    return false
+  }
+  const runtime = RUNTIMES.find(runtime => mutant.id.startsWith(`${runtime}:`))
+  return (
+    runtime !== undefined &&
+    scope[runtime].excludedMutations.includes(mutant.mutatorName)
+  )
+}
+
+function countsAsDebt(mutant: ReportMutant, scope: MutationScope): boolean {
+  return (
+    UNDETECTED_STATUSES.has(mutant.status) ||
+    (mutant.status === 'Ignored' && !isExcludedMutant(mutant, scope))
+  )
 }
 
 export function summarizeMutationReport(
@@ -138,6 +172,7 @@ export function summarizeMutationReport(
     debt: 0,
     detected: 0,
     errors: 0,
+    excluded: 0,
     ignored: 0,
     killed: 0,
     noCoverage: 0,
@@ -163,6 +198,8 @@ export function summarizeMutationReport(
         summary.undetected++
       } else if (ERROR_STATUSES.has(mutant.status)) {
         summary.errors++
+      } else if (isExcludedMutant(mutant, report.config.scope)) {
+        summary.excluded++
       } else if (mutant.status === 'Ignored') {
         summary.ignored++
       } else {
@@ -236,7 +273,7 @@ export function mergeBaselineReports(
 
 function sourceAtLocation(
   source: string,
-  location?: UndetectedMutant['location']
+  location?: DebtMutant['location']
 ): string | undefined {
   if (!location) {
     return undefined
@@ -299,16 +336,19 @@ function difference(baseline: string[], candidate: string[]): string[] {
   })
 }
 
-export function compareMutationReports(
-  baselineReport: MutationReport,
-  candidateReport: MutationReport
-): {
+type ComparisonResult = {
   baseline: MutationSummary
   candidate: MutationSummary
   delta: number
-  candidateUndetected: UndetectedMutant[]
+  candidateUndetected: DebtMutant[]
+  candidateIgnored: DebtMutant[]
   pass: boolean
-} {
+}
+
+export function compareMutationReports(
+  baselineReport: MutationReport,
+  candidateReport: MutationReport
+): ComparisonResult {
   const baseline = summarizeMutationReport(baselineReport)
   const candidate = summarizeMutationReport(candidateReport)
   if (baselineReport.schemaVersion !== candidateReport.schemaVersion) {
@@ -336,7 +376,7 @@ export function compareMutationReports(
       `mutation scope lost ${missingMutationFiles.size} existing source file(s)`
     )
   }
-  for (const runtime of ['node', 'browser'] as const) {
+  for (const runtime of RUNTIMES) {
     const missingTests = difference(
       executedTestFiles(baselineReport.config.scope[runtime].executedTests),
       executedTestFiles(candidateReport.config.scope[runtime].executedTests)
@@ -365,18 +405,21 @@ export function compareMutationReports(
   }
 
   const delta = candidate.debt - baseline.debt
-  const candidateUndetected = Object.entries(candidateReport.files)
+  const candidateDebt = Object.entries(candidateReport.files)
     .flatMap(([file, { mutants, source }]) =>
       mutants
-        .filter(mutant => UNDETECTED_STATUSES.has(mutant.status))
-        .map(mutant => ({
+        .filter(mutant => countsAsDebt(mutant, candidateReport.config.scope))
+        .map((mutant): DebtMutant => ({
           file,
           id: mutant.id,
           location: mutant.location,
           mutatorName: mutant.mutatorName,
           original: sourceAtLocation(source, mutant.location),
           replacement: mutant.replacement,
-          status: mutant.status
+          status: mutant.status,
+          ...(mutant.statusReason !== undefined && {
+            statusReason: mutant.statusReason
+          })
         }))
     )
     .sort(
@@ -390,14 +433,49 @@ export function compareMutationReports(
   return {
     baseline,
     candidate,
-    candidateUndetected,
+    candidateUndetected: candidateDebt.filter(mutant =>
+      UNDETECTED_STATUSES.has(mutant.status)
+    ),
+    candidateIgnored: candidateDebt.filter(
+      mutant => mutant.status === 'Ignored'
+    ),
     delta,
     pass: delta <= 0
   }
 }
 
 export function formatUndetectedMutants(
-  mutants: UndetectedMutant[],
+  mutants: DebtMutant[],
+  sourceBaseUrl?: string,
+  sourceRoot?: string
+): string {
+  return formatDebtMutants(
+    'Candidate undetected mutants',
+    'Undetected mutant',
+    mutants,
+    sourceBaseUrl,
+    sourceRoot
+  )
+}
+
+export function formatIgnoredMutants(
+  mutants: DebtMutant[],
+  sourceBaseUrl?: string,
+  sourceRoot?: string
+): string {
+  return formatDebtMutants(
+    'Candidate ignored mutants counted as debt',
+    'Ignored mutant',
+    mutants,
+    sourceBaseUrl,
+    sourceRoot
+  )
+}
+
+function formatDebtMutants(
+  heading: string,
+  title: string,
+  mutants: DebtMutant[],
   sourceBaseUrl?: string,
   sourceRoot?: string
 ): string {
@@ -408,7 +486,12 @@ export function formatUndetectedMutants(
     const mutator = mutant.mutatorName ?? 'Unknown mutation'
     const original = oneLine(mutant.original) || '(source unavailable)'
     const replacement = oneLine(mutant.replacement) || '(empty)'
-    const explanation = `Undetected mutant (${mutant.status.toLowerCase()})`
+    const explanation = `${title} (${
+      mutant.status === 'Ignored'
+        ? 'counted as debt'
+        : mutant.status.toLowerCase()
+    })`
+    const reason = oneLine(mutant.statusReason)
     const repositoryPath = [sourceRoot, mutant.file].filter(Boolean).join('/')
     const source =
       sourceBaseUrl && line
@@ -418,14 +501,14 @@ export function formatUndetectedMutants(
             .join('/')}#L${line}`
         : undefined
     const annotation = line
-      ? `::error file=${escapeCommandProperty(repositoryPath)},line=${line},col=${column},title=Undetected mutant::${escapeCommandData(`${mutator} ${mutant.status}\nOriginal: ${original}\nMutated: ${replacement}`)}`
+      ? `::error file=${escapeCommandProperty(repositoryPath)},line=${line},col=${column},title=${title}::${escapeCommandData(`${mutator} ${mutant.status}${reason ? `\nReason: ${reason}` : ''}\nOriginal: ${original}\nMutated: ${replacement}`)}`
       : undefined
     return [
       annotation,
-      `- ${location} [${mutator}] ${explanation}${source ? `\n  Source: ${source}` : ''}\n  Original: ${original}\n  Mutated: ${replacement}`
+      `- ${location} [${mutator}] ${explanation}${source ? `\n  Source: ${source}` : ''}${reason ? `\n  Reason: ${reason}` : ''}\n  Original: ${original}\n  Mutated: ${replacement}`
     ].filter((value): value is string => value !== undefined)
   })
-  return `Candidate undetected mutants:\n${lines.join('\n')}\n`
+  return `${heading}:\n${lines.join('\n')}\n`
 }
 
 function oneLine(value?: string): string {
@@ -441,6 +524,19 @@ function escapeCommandData(value: string): string {
 
 function escapeCommandProperty(value: string): string {
   return escapeCommandData(value).replaceAll(':', '%3A').replaceAll(',', '%2C')
+}
+
+export function formatSummary(
+  { baseline, candidate }: Pick<ComparisonResult, 'baseline' | 'candidate'>,
+  outcome: string
+): string {
+  return (
+    `Mutation debt ${outcome}: ${baseline.debt} → ${candidate.debt} ` +
+    `survived, uncovered, or counted ignored mutants.\n` +
+    `Undetected mutants: ${baseline.undetected} → ${candidate.undetected}.\n` +
+    `Ignored mutants counted as debt: ${baseline.ignored} → ${candidate.ignored}.\n` +
+    `Ignored mutants of excluded mutators (not counted): ${baseline.excluded} → ${candidate.excluded}.\n`
+  )
 }
 
 async function readReport(path: string): Promise<MutationReport> {
@@ -470,35 +566,32 @@ async function main(): Promise<void> {
   )
   process.stdout.write(JSON.stringify(result, null, 2) + '\n')
 
+  const output = result.pass ? process.stdout : process.stderr
+  const outcome =
+    result.delta > 0
+      ? `increased by ${result.delta}`
+      : result.delta === 0
+        ? 'stayed identical'
+        : `decreased by ${Math.abs(result.delta)}`
+  output.write(formatSummary(result, outcome))
   if (!result.pass) {
-    process.stderr.write(
-      `Mutation debt increased by ${result.delta}: ` +
-        `${result.baseline.debt} → ${result.candidate.debt} ` +
-        `survived, uncovered, or ignored mutants.\n`
-    )
-    process.stderr.write(
-      `Ignored mutants: ${result.baseline.ignored} → ${result.candidate.ignored}.\n`
-    )
+    const sourceBaseUrl = process.env.MUTATION_SOURCE_URL
+    const sourceRoot = process.env.MUTATION_SOURCE_ROOT
     if (result.candidateUndetected.length > 0) {
-      process.stderr.write(
+      output.write(
         formatUndetectedMutants(
           result.candidateUndetected,
-          process.env.MUTATION_SOURCE_URL,
-          process.env.MUTATION_SOURCE_ROOT
+          sourceBaseUrl,
+          sourceRoot
         )
       )
     }
+    if (result.candidateIgnored.length > 0) {
+      output.write(
+        formatIgnoredMutants(result.candidateIgnored, sourceBaseUrl, sourceRoot)
+      )
+    }
     process.exitCode = 1
-  } else {
-    const outcome =
-      result.delta === 0
-        ? 'stayed identical'
-        : `decreased by ${Math.abs(result.delta)}`
-    process.stdout.write(
-      `Mutation debt ${outcome}: ` +
-        `${result.baseline.debt} → ${result.candidate.debt} ` +
-        `survived, uncovered, or ignored mutants.\n`
-    )
   }
 }
 
