@@ -508,11 +508,17 @@ function formatDebtMutants(
       `- ${location} [${mutator}] ${explanation}${source ? `\n  Source: ${source}` : ''}${reason ? `\n  Reason: ${reason}` : ''}\n  Original: ${original}\n  Mutated: ${replacement}`
     ].filter((value): value is string => value !== undefined)
   })
-  return `${heading}:\n${lines.join('\n')}\n`
+  return neutralizeLegacyCommands(`${heading}:\n${lines.join('\n')}\n`)
 }
 
 function oneLine(value?: string): string {
   return value?.replaceAll(/\s+/g, ' ').trim() ?? ''
+}
+
+// The Actions runner reads legacy `##[command]` syntax anywhere in a line, so
+// free text (disable comment reasons, mutated source) must not spell it out.
+function neutralizeLegacyCommands(value: string): string {
+  return value.replaceAll('##[', '#\u200b#[')
 }
 
 function escapeCommandData(value: string): string {
@@ -564,7 +570,10 @@ async function main(): Promise<void> {
     baseline,
     await readReport(candidatePath)
   )
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n')
+  // `#` is `#`: the JSON parses the same, but can't be read as `##[`.
+  process.stdout.write(
+    JSON.stringify(result, null, 2).replaceAll('##[', '#\\u0023[') + '\n'
+  )
 
   const output = result.pass ? process.stdout : process.stderr
   const outcome =
@@ -577,6 +586,13 @@ async function main(): Promise<void> {
   if (!result.pass) {
     const sourceBaseUrl = process.env.MUTATION_SOURCE_URL
     const sourceRoot = process.env.MUTATION_SOURCE_ROOT
+    // GitHub keeps the first 10 error annotations per step: list the few
+    // counted ignored mutants before the long tail of undetected ones.
+    if (result.candidateIgnored.length > 0) {
+      output.write(
+        formatIgnoredMutants(result.candidateIgnored, sourceBaseUrl, sourceRoot)
+      )
+    }
     if (result.candidateUndetected.length > 0) {
       output.write(
         formatUndetectedMutants(
@@ -584,11 +600,6 @@ async function main(): Promise<void> {
           sourceBaseUrl,
           sourceRoot
         )
-      )
-    }
-    if (result.candidateIgnored.length > 0) {
-      output.write(
-        formatIgnoredMutants(result.candidateIgnored, sourceBaseUrl, sourceRoot)
       )
     }
     process.exitCode = 1

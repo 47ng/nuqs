@@ -798,6 +798,38 @@ describe('mutation gate', () => {
       'Candidate ignored mutants counted as debt:\n- src/example.ts [EqualityOperator] Ignored mutant (counted as debt)\n  Reason: Static mutant'
     )
     expect(result.stderr).not.toContain('StringLiteral')
+    // GitHub keeps only the first annotations: the short list comes first.
+    expect(
+      result.stderr.indexOf('Candidate ignored mutants counted as debt:')
+    ).toBeLessThan(result.stderr.indexOf('Candidate undetected mutants:'))
+  })
+
+  it('does not echo workflow commands from free-text mutant fields', () => {
+    const reason = 'Quoting ##[warning]spoofed in a disable comment'
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      reportWith([
+        { id: 'node:0', status: 'Killed' },
+        {
+          ...ignored('node:1', 'ConditionalExpression', reason),
+          location: {
+            start: { line: 1, column: 1 },
+            end: { line: 1, column: 2 }
+          },
+          replacement: '"##[error]spoofed"'
+        }
+      ])
+    )
+
+    expect(result.error, result.stderr).toBeUndefined()
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('::error file=src/example.ts')
+    expect(result.stderr).toContain('Reason: Quoting #')
+    expect(result.stdout).not.toContain('##[')
+    expect(result.stderr).not.toContain('##[')
+    const json = JSON.parse(result.stdout)
+    expect(json.candidateIgnored[0].statusReason).toBe(reason)
+    expect(json.candidateIgnored[0].replacement).toBe('"##[error]spoofed"')
   })
 
   it('prints ignored totals when mutation debt does not increase', () => {
