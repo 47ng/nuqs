@@ -804,6 +804,86 @@ describe('mutation gate', () => {
     ).toBeLessThan(result.stderr.indexOf('Candidate undetected mutants:'))
   })
 
+  it('annotates counted ignored mutants before undetected ones', () => {
+    const location = {
+      start: { line: 1, column: 1 },
+      end: { line: 1, column: 2 }
+    }
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      reportWith([
+        { id: 'node:0', status: 'Survived', location },
+        {
+          ...ignored('browser:1', 'EqualityOperator', 'Static mutant'),
+          location
+        }
+      ])
+    )
+
+    expect(result.status).toBe(1)
+    const annotations = result.stderr
+      .split('\n')
+      .filter(line => line.startsWith('::error'))
+    expect(annotations).toHaveLength(2)
+    expect(annotations[0]).toContain('title=Ignored mutant')
+    expect(annotations[1]).toContain('title=Undetected mutant')
+  })
+
+  it('keeps report file names on one log line', () => {
+    const candidate = reportWith([
+      { id: 'node:0', status: 'Killed' },
+      ignored('node:1', 'ConditionalExpression', 'Reason')
+    ])
+    candidate.files['src/a\n::warning::spoofed.ts'] =
+      candidate.files['src/example.ts']!
+    delete candidate.files['src/example.ts']
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      candidate
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('- src/a ::warning::spoofed.ts')
+    expect(
+      result.stderr.split('\n').some(line => line.startsWith('::warning'))
+    ).toBe(false)
+  })
+
+  it('skips the annotation of a file path spelling a legacy command', () => {
+    const candidate = reportWith([
+      { id: 'node:0', status: 'Killed' },
+      {
+        ...ignored('node:1', 'ConditionalExpression', 'Reason'),
+        location: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } }
+      }
+    ])
+    candidate.files['src/a##[tag].ts'] = candidate.files['src/example.ts']!
+    delete candidate.files['src/example.ts']
+    const result = runGate(
+      reportWith([{ id: 'node:0', status: 'Killed' }]),
+      candidate
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).not.toContain('::error')
+    expect(result.stderr).not.toContain('##[')
+    expect(result.stderr).toContain('- src/a#\u200b#[tag].ts:1:1')
+  })
+
+  it('does not echo workflow commands from report errors', () => {
+    const candidate = report(['Killed'])
+    candidate.files['src/example.ts']!.mutants[0]!.status =
+      'Pending\n::warning::##[error]spoofed'
+    const result = runGate(report(['Killed']), candidate)
+
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain('unknown mutant status: Pending')
+    expect(result.stderr).not.toContain('##[')
+    expect(
+      result.stderr.split('\n').some(line => line.startsWith('::warning'))
+    ).toBe(false)
+  })
+
   it('does not echo workflow commands from free-text mutant fields', () => {
     const reason = 'Quoting ##[warning]spoofed in a disable comment'
     const result = runGate(

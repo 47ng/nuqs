@@ -482,16 +482,17 @@ function formatDebtMutants(
   const lines = mutants.flatMap(mutant => {
     const line = mutant.location?.start.line
     const column = mutant.location?.start.column
-    const location = line ? `${mutant.file}:${line}:${column}` : mutant.file
-    const mutator = mutant.mutatorName ?? 'Unknown mutation'
-    const original = oneLine(mutant.original) || '(source unavailable)'
-    const replacement = oneLine(mutant.replacement) || '(empty)'
+    const file = logText(mutant.file)
+    const location = line ? `${file}:${line}:${column}` : file
+    const mutator = logText(mutant.mutatorName) || 'Unknown mutation'
+    const original = logText(mutant.original) || '(source unavailable)'
+    const replacement = logText(mutant.replacement) || '(empty)'
     const explanation = `${title} (${
       mutant.status === 'Ignored'
         ? 'counted as debt'
         : mutant.status.toLowerCase()
     })`
-    const reason = oneLine(mutant.statusReason)
+    const reason = logText(mutant.statusReason)
     const repositoryPath = [sourceRoot, mutant.file].filter(Boolean).join('/')
     const source =
       sourceBaseUrl && line
@@ -500,25 +501,29 @@ function formatDebtMutants(
             .map(encodeURIComponent)
             .join('/')}#L${line}`
         : undefined
-    const annotation = line
-      ? `::error file=${escapeCommandProperty(repositoryPath)},line=${line},col=${column},title=${title}::${escapeCommandData(`${mutator} ${mutant.status}${reason ? `\nReason: ${reason}` : ''}\nOriginal: ${original}\nMutated: ${replacement}`)}`
-      : undefined
+    // The file property can't be altered without breaking the annotation, so
+    // a path spelling a legacy command only gets the plain listing below.
+    const annotation =
+      line && !repositoryPath.includes('##[')
+        ? `::error file=${escapeCommandProperty(repositoryPath)},line=${line},col=${column},title=${title}::${escapeCommandData(`${mutator} ${mutant.status}${reason ? `\nReason: ${reason}` : ''}\nOriginal: ${original}\nMutated: ${replacement}`)}`
+        : undefined
     return [
       annotation,
       `- ${location} [${mutator}] ${explanation}${source ? `\n  Source: ${source}` : ''}${reason ? `\n  Reason: ${reason}` : ''}\n  Original: ${original}\n  Mutated: ${replacement}`
     ].filter((value): value is string => value !== undefined)
   })
-  return neutralizeLegacyCommands(`${heading}:\n${lines.join('\n')}\n`)
+  return `${heading}:\n${lines.join('\n')}\n`
 }
 
 function oneLine(value?: string): string {
   return value?.replaceAll(/\s+/g, ' ').trim() ?? ''
 }
 
-// The Actions runner reads legacy `##[command]` syntax anywhere in a line, so
-// free text (disable comment reasons, mutated source) must not spell it out.
-function neutralizeLegacyCommands(value: string): string {
-  return value.replaceAll('##[', '#\u200b#[')
+// Report text (file names, disable comment reasons, mutated source) must not
+// start a new log line, nor spell the legacy `##[command]` syntax that the
+// Actions runner reads anywhere in a line.
+function logText(value?: string): string {
+  return oneLine(value).replaceAll('##[', '#\u200b#[')
 }
 
 function escapeCommandData(value: string): string {
@@ -611,7 +616,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   main().catch(error => {
-    process.stderr.write(`${(error as Error).message}\n`)
+    process.stderr.write(`${logText((error as Error).message)}\n`)
     process.exitCode = 2
   })
 }
