@@ -91,8 +91,7 @@ function useNuqsReactAdapter(watchKeys: string[]): AdapterInterface {
     }
     const filteredSearch = filterSearchParams(
       new URLSearchParams(source),
-      watchKeys,
-      false
+      watchKeys
     )
     const key = filteredSearch.toString()
     const search =

@@ -124,27 +124,23 @@ export function createReactRouterBasedAdapter({
     const [searchParams, setSearchParams] = useState(() => {
       return typeof location === 'undefined'
         ? // We use this on the server to SSR with the correct search params.
-          filterSearchParams(serverSearchParams, watchKeys, true)
+          filterSearchParams(serverSearchParams, watchKeys)
         : // Since useSearchParams isn't reactive to shallow changes,
           // it doesn't pick up changes in the URL on mount, so we need to initialise
           // the reactive state with the current URL instead.
-          filterSearchParams(
-            new URLSearchParams(location.search),
-            watchKeys,
-            false // No need for a copy here
-          )
+          filterSearchParams(new URLSearchParams(location.search), watchKeys)
     })
     useEffect(() => {
       function onPopState() {
         startTransition(() => {
           setSearchParams(
-            applyChange(new URLSearchParams(location.search), watchKeys, false)
+            applyChange(new URLSearchParams(location.search), watchKeys)
           )
         })
       }
       function onEmitterUpdate(search: URLSearchParams) {
         startTransition(() => {
-          setSearchParams(applyChange(search, watchKeys, true))
+          setSearchParams(applyChange(search, watchKeys))
         })
       }
       emitter.on('update', onEmitterUpdate)
@@ -157,8 +153,7 @@ export function createReactRouterBasedAdapter({
       // (#1358). Only commit when it actually moved, to avoid a no-op re-render.
       const caughtUp = applyChange(
         new URLSearchParams(location.search),
-        watchKeys,
-        false
+        watchKeys
       )(searchParams)
       // Compare by value: with no watched keys `applyChange` always returns a
       // fresh instance, so a reference check would re-render on every mount.
