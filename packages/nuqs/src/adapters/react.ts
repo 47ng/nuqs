@@ -7,6 +7,7 @@ import {
   useRef,
   useSyncExternalStore
 } from 'react'
+import { compareQuery } from '../lib/compare'
 import { debug } from '../lib/debug'
 import { resetQueues } from '../lib/queues/reset'
 import { renderQueryString } from '../lib/url-encoding'
@@ -76,13 +77,16 @@ function useNuqsReactAdapter(watchKeys: string[]): AdapterInterface {
   // so this hook doesn't re-render).
   const cache = useRef<{
     source: string
-    keys: string
+    keys: string[]
     key: string
     search: URLSearchParams
   } | null>(null)
   function snapshot(source: string) {
-    const keys = watchKeys.join(',')
-    if (cache.current?.source === source && cache.current.keys === keys) {
+    if (
+      cache.current?.source === source &&
+      // Compare element-wise: joined keys can collide (eg: `a,b`+`c` vs `a`+`b,c`)
+      compareQuery(cache.current.keys, watchKeys)
+    ) {
       return cache.current.search
     }
     const filteredSearch = filterSearchParams(
@@ -93,7 +97,7 @@ function useNuqsReactAdapter(watchKeys: string[]): AdapterInterface {
     const key = filteredSearch.toString()
     const search =
       cache.current?.key === key ? cache.current.search : filteredSearch
-    cache.current = { source, keys, key, search }
+    cache.current = { source, keys: watchKeys, key, search }
     return search
   }
   const searchParams = useSyncExternalStore(
