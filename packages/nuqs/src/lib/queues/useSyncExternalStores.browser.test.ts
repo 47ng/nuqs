@@ -1,4 +1,5 @@
-import { useRef } from 'react'
+import { createElement, useRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { renderHook } from 'vitest-browser-react'
 import { createEmitter } from '../emitter'
@@ -106,5 +107,54 @@ describe('useSyncExternalStores', () => {
     })
     expect(result.current.result).toEqual({ a: '1' })
     expect(result.current.renderCount).toBe(2)
+  })
+  it('should render the current snapshot on the server', () => {
+    function Component() {
+      const { a } = useSyncExternalStores(
+        ['a'],
+        () => () => {},
+        () => 'server'
+      )
+      return a
+    }
+    expect(renderToString(createElement(Component))).toBe('server')
+  })
+  it('should rebuild the record when the keys change but values are equal', async () => {
+    // Nothing queued for either key: both snapshots are undefined.
+    const useTest = ({ keys = ['a'] }: { keys?: string[] } = {}) =>
+      useSyncExternalStores(
+        keys,
+        () => () => {},
+        () => undefined
+      )
+    const { result, rerender } = await renderHook(useTest)
+    expect(result.current).toStrictEqual({ a: undefined })
+    await rerender({ keys: ['b'] })
+    expect(result.current).toStrictEqual({ b: undefined })
+  })
+  it('should tell null and undefined apart for one of several keys', async () => {
+    const emitter = createEmitter()
+    const store: Record<string, string | null | undefined> = { a: '0' }
+    const useTest = () =>
+      useSyncExternalStores(
+        ['a', 'b'],
+        (key, callback) => {
+          emitter.on(key, callback)
+          return () => emitter.off(key, callback)
+        },
+        key => store[key]
+      )
+    const { result, act } = await renderHook(useTest)
+    expect(result.current).toStrictEqual({ a: '0', b: undefined })
+    await act(() => {
+      store.b = null
+      emitter.emit('b')
+    })
+    expect(result.current).toStrictEqual({ a: '0', b: null })
+    await act(() => {
+      store.b = undefined
+      emitter.emit('b')
+    })
+    expect(result.current).toStrictEqual({ a: '0', b: undefined })
   })
 })

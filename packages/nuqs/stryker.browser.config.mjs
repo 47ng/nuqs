@@ -3,6 +3,10 @@ import { createMutationProjects } from './scripts/mutation-projects.mjs'
 
 export const browserProjects = [
   {
+    mutate: 'src/lib/queues/useSyncExternalStores.ts',
+    testFiles: ['src/lib/queues/useSyncExternalStores.browser.test.ts']
+  },
+  {
     mutate: 'src/useQueryState.ts',
     testFiles: ['src/useQueryState.browser.test.tsx']
   },
