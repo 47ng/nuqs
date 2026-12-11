@@ -37,9 +37,6 @@ export function useSyncExternalStores<T extends Query | null | undefined>(
     cacheRef.current = { id: keysId, record }
     return record
   }, [keysId, getKeySnapshot])
-  if (!cacheRef.current) {
-    getSnapshot()
-  }
   const subscribe = useCallback(
     (callback: () => void) => {
       const off = keys.map(key => subscribeKey(key, callback))
@@ -50,6 +47,6 @@ export function useSyncExternalStores<T extends Query | null | undefined>(
   return useSyncExternalStore<Record<string, T>>(
     subscribe,
     getSnapshot,
-    () => cacheRef.current!.record
+    getSnapshot
   )
 }
