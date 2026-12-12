@@ -360,6 +360,9 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
       debug(6, hookId, stateKeys, newState)
       let returnedPromise: Promise<URLSearchParams> | undefined = undefined
       let maxDebounceTime = 0
+      // Identifies this setter call, so its debounced keys can share
+      // a timer and flush in a single URL update.
+      let debounceToken: object | undefined
       // One abort per key sent to the throttle queue, so a non-empty list
       // also means the queue has something to flush.
       const debounceAborts: Array<
@@ -410,7 +413,8 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
             update,
             timeMs,
             adapter,
-            processUrlSearchParams
+            processUrlSearchParams,
+            (debounceToken ??= {})
           )
           if (maxDebounceTime < timeMs) {
             // The largest debounce is likely to be the last URL update,
