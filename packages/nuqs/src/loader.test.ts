@@ -147,6 +147,15 @@ describe('loader', () => {
         sort: null
       })
     })
+    it('round-trips a query serialized with a fragment-only base', () => {
+      const parsers = { q: parseAsString, sort: parseAsString }
+      const serialize = createSerializer(parsers)
+      const load = createLoader(parsers)
+
+      const url = serialize('#reviews&sort=price', { q: 'boots' })
+      expect(url).toBe('?q=boots#reviews&sort=price')
+      expect(load(url)).toEqual({ q: 'boots', sort: null })
+    })
     it('keeps literal hashes in bare search params', () => {
       const load = createLoader({ q: parseAsString })
       expect(load('q=C#')).toEqual({ q: 'C#' })
