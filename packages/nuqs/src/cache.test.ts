@@ -143,6 +143,23 @@ describe('cache', () => {
       )
     })
 
+    it('still throws in strict mode after a non-strict parse of the same input', () => {
+      const cache = createSearchParamsCache({
+        count: parseAsInteger.withDefault(0)
+      })
+      const input = { count: 'not-a-number' }
+      expect(cache.parse(input)).toEqual({ count: 0 })
+      expect(() => cache.parse(input, { strict: true })).toThrow(
+        '[nuqs] Failed to parse query `not-a-number` for key `count` (got null)'
+      )
+    })
+
+    it('allows reading all values from an empty parser map', () => {
+      const cache = createSearchParamsCache({})
+      expect(cache.parse({})).toEqual({})
+      expect(cache.all()).toEqual({})
+    })
+
     it('supports strict mode for async parsing', async () => {
       const cache = createSearchParamsCache({
         count: parseAsInteger.withDefault(0)
