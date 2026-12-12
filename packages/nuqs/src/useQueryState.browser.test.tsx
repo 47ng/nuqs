@@ -848,3 +848,17 @@ describe('useQueryState: SyncLane / transition-lane leak', () => {
     })
   }
 })
+
+describe('useQueryState: debounce(0)', () => {
+  it('resolves the setter promise with the debounced search params', async () => {
+    const { result, act } = await renderHook(() => useQueryState('q'), {
+      wrapper: withNuqsTestingAdapter()
+    })
+    await act(async () => {
+      const search = await result.current[1]('new', {
+        limitUrlUpdates: debounce(0)
+      })
+      expect(search.get('q')).toBe('new')
+    })
+  })
+})
