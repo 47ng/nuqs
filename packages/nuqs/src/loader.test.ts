@@ -140,6 +140,17 @@ describe('loader', () => {
         b: 2
       })
     })
+    it('ignores fragments in query-only URLs but keeps encoded hashes', () => {
+      const load = createLoader({ q: parseAsString, sort: parseAsString })
+      expect(load('?q=C%23#reviews&sort=price')).toEqual({
+        q: 'C#',
+        sort: null
+      })
+    })
+    it('keeps literal hashes in bare search params', () => {
+      const load = createLoader({ q: parseAsString })
+      expect(load('q=C#')).toEqual({ q: 'C#' })
+    })
     it('supports urlKeys', () => {
       const load = createLoader(
         {
