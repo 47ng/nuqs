@@ -161,6 +161,8 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
     return [state, cachedQuery] as const
   })
   const queryRef = useRef(initial[1])
+  const mapping = JSON.stringify(resolvedUrlKeys)
+  const mappingRef = useRef(mapping)
   const [internalState, setInternalState] = useState<V>(initial[0])
 
   const stateRef = useRef(internalState)
@@ -180,16 +182,16 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   const searchParamsSyncKey = getSearchParamsSyncKey(initialSearchParams)
   // Adopts the current URL value into the internal state when it has changed.
   // Used both during render (below) and from the effect backstop further down.
-  const reconcile = () => {
+  const reconcile = (keysChanged = false) => {
     const [hasChanged, state] = parseMap(
       keyMap,
       resolvedUrlKeys,
       initialSearchParams,
       queuedQueries,
       queryRef.current,
-      stateRef.current
+      keysChanged ? undefined : stateRef.current
     )
-    if (hasChanged) {
+    if (hasChanged || keysChanged) {
       debug(1, hookId, stateKeys, state)
       stateRef.current = state
       urlStateRef.current = state
@@ -209,8 +211,7 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   // the hook last committed against: during a route transition the router can
   // render an outgoing/incoming page against the other route's in-flight URL,
   // and adopting it there produces cross-page renders React discards (#1293).
-  const keysChanged =
-    Object.keys(queryRef.current).join('&') !== urlKeyList.join('&')
+  const keysChanged = mappingRef.current !== mapping
   // `committedPathnameRef` is only ever assigned from the client,
   // so a null value covers both SSR and the first client render.
   const onCommittedPathname =
@@ -218,15 +219,10 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
     committedPathnameRef.current === (adapter.pathname ?? location.pathname)
   if (keysChanged) {
     lastSyncKeyRef.current = searchParamsSyncKey
-    reconcile()
-    queryRef.current = Object.fromEntries(
-      Object.entries(resolvedUrlKeys).map(([key, urlKey]) => [
-        urlKey,
-        keyMap[key]?.type === 'multi'
-          ? initialSearchParams.getAll(urlKey)
-          : initialSearchParams.get(urlKey)
-      ])
-    )
+    mappingRef.current = mapping
+    // Cached query values belong to the previous state-to-URL mapping.
+    queryRef.current = {}
+    reconcile(true)
   } else {
     // Skipped on key-set changes: `stateRef` may still describe the previous
     // key map, so restoring from it would bring back removed keys.
