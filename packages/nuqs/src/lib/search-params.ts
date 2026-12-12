@@ -26,13 +26,16 @@ export function write(
   return searchParams
 }
 
+export function parseQueryString(query: string): URLSearchParams {
+  return new URLSearchParams(query.split('#', 1)[0])
+}
+
 export function getSearchParams(url: string | URL): URLSearchParams {
   if (url instanceof URL) {
     return url.searchParams
   }
   if (url.startsWith('?')) {
-    const hashIndex = url.indexOf('#')
-    return new URLSearchParams(hashIndex === -1 ? url : url.slice(0, hashIndex))
+    return parseQueryString(url)
   }
   try {
     return new URL(url, location.href).searchParams

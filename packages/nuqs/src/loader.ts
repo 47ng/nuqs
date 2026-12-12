@@ -1,5 +1,5 @@
 import type { UrlKeys } from './defs'
-import { isAbsentFromUrl } from './lib/search-params'
+import { isAbsentFromUrl, parseQueryString } from './lib/search-params'
 import { getUrlKey } from './lib/url-keys'
 import type { inferParserType, ParserMap } from './parsers'
 
@@ -155,6 +155,9 @@ function extractSearchParams(input: LoaderInput): URLSearchParams {
       return searchParams
     }
     if (typeof input === 'string') {
+      if (input.startsWith('?')) {
+        return parseQueryString(input)
+      }
       if (URL.canParse(input)) {
         return new URL(input).searchParams
       }
