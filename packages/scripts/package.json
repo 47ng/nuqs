@@ -15,7 +15,7 @@
     "@t3-oss/env-core": "^0.13.11",
     "minimist": "^1.2.8",
     "octokit": "^5.0.5",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "zod": "^4.4.3"
   },
   "devDependencies": {
