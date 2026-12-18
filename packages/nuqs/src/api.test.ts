@@ -151,6 +151,7 @@ describe('public API', () => {
         )
         assertSpecifiersResolve(code, chunkSources.dts, entry.name)
         const snapshot = await extractDts(path, code, {
+          referenceTracingDepth: 0,
           chunkSources: chunkSources.dts
         })
         assertExtracted(snapshot, entry.name)
