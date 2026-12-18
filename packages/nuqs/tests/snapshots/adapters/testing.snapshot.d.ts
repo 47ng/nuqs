@@ -13,3 +13,14 @@ export declare function withNuqsTestingAdapter(_?: Omit<TestingAdapterProps, "ch
   children: React.ReactNode;
 }) => React.ReactElement;
 // #endregion
+
+// #region Referenced (internal)
+type TestingAdapterProps = Pick<AdapterInterface, "autoResetQueueOnUpdate"> & {
+  searchParams?: string | Record<string, string> | URLSearchParams;
+  onUrlUpdate?: OnUrlUpdateFunction;
+  rateLimitFactor?: number;
+  resetUrlUpdateQueueOnMount?: boolean;
+  hasMemory?: boolean;
+  children: React.ReactNode;
+} & AdapterProps;
+// #endregion
