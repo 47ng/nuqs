@@ -1,10 +1,14 @@
-import { createElement } from 'react'
+import { useRouter } from 'next/compat/router.js'
+import { createElement, Suspense } from 'react'
 import { createAdapterProvider, type AdapterProvider } from './lib/context'
 import type { AdapterInterface } from './lib/defs'
-import { useNuqsNextAppRouterAdapter } from './next/impl.app'
+import {
+  NavigationSpy as AppRouterNavigationSpy,
+  useNuqsNextAppRouterAdapter
+} from './next/impl.app'
 import {
   isPagesRouter,
-  NavigationSpy,
+  NavigationSpy as PagesRouterNavigationSpy,
   useNuqsNextPagesRouterAdapter
 } from './next/impl.pages'
 
@@ -22,6 +26,19 @@ function useNuqsNextAdapter(): AdapterInterface {
     },
     autoResetQueueOnUpdate: false
   }
+}
+
+// Each router needs its own way of detecting navigation to reset the queues,
+// so we mount the spy that matches the router we are rendered in.
+// `next/compat/router` returns null when the pages router is not mounted
+// (ie: in the app router), on both the server and the client.
+function NavigationSpy() {
+  const isAppRouter = useRouter() === null
+  return isAppRouter
+    ? createElement(Suspense, {
+        children: createElement(AppRouterNavigationSpy)
+      })
+    : createElement(PagesRouterNavigationSpy)
 }
 
 const Provider = createAdapterProvider(useNuqsNextAdapter)
