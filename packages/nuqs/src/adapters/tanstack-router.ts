@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef
 } from 'react'
+import { globalSingleton } from '../lib/global-singleton'
 import { resetQueues } from '../lib/queues/reset'
 import { renderQueryString } from '../lib/url-encoding'
 import { createAdapterProvider, type AdapterProvider } from './lib/context'
@@ -15,6 +16,12 @@ import type { AdapterInterface, UpdateUrlFunction } from './lib/defs'
 // Must stay serializable (string | string[]) to satisfy the type constraint
 // of `structuralSharing: true` on the search selector below — see #1363.
 type SearchRecord = Record<string, string | string[]>
+
+// Tells the navigations nuqs performs apart from those made by the application
+// (links, `navigate()` calls), as both go through the router's history.
+const adapterState = globalSingleton('tanstack-router-update', () => ({
+  isNuqsUpdate: false
+}))
 
 type HistorySubscriberArgs = {
   action: {
@@ -95,27 +102,42 @@ function useNuqsTanstackRouterAdapter(watchKeys: string[]): AdapterInterface {
       // Wrapping in a startTransition seems to be necessary
       // to support scroll restoration
       startTransition(() => {
-        navigate({
-          // I know the docs say to use `search` here, but it would require
-          // userland code to stitch the nuqs definitions to the route declarations
-          // in order for TSR to serialize them, which kind of breaks the
-          // "works out of the box" promise, and it also wouldn't support
-          // the custom URL encoding.
-          // TBC if it causes issues with consuming those search params
-          // in other parts of the app.
-          //
-          // Note: we need to specify pathname + search here to avoid TSR appending
-          // a trailing slash to the pathname, see https://github.com/47ng/nuqs/issues/1215
-          from: '/',
-          to: pathname + renderQueryString(search),
-          replace: options.history === 'replace',
-          resetScroll: options.scroll,
-          hash: prevHash => prevHash ?? '',
-          state: state => state
-        })
+        const { location } = router.history
+        adapterState.isNuqsUpdate = true
+        try {
+          navigate({
+            // I know the docs say to use `search` here, but it would require
+            // userland code to stitch the nuqs definitions to the route declarations
+            // in order for TSR to serialize them, which kind of breaks the
+            // "works out of the box" promise, and it also wouldn't support
+            // the custom URL encoding.
+            // TBC if it causes issues with consuming those search params
+            // in other parts of the app.
+            //
+            // Note: we need to specify pathname + search here to avoid TSR appending
+            // a trailing slash to the pathname, see https://github.com/47ng/nuqs/issues/1215
+            from: '/',
+            to: pathname + renderQueryString(search),
+            replace: options.history === 'replace',
+            resetScroll: options.scroll,
+            hash: prevHash => prevHash ?? '',
+            state: state => state
+          })
+        } finally {
+          if (router.history.location === location) {
+            // The router usually notifies its history subscribers before
+            // navigate() returns, but navigation blockers (useBlocker) delay
+            // that until they resolve: keep the flag up until the next task.
+            setTimeout(() => {
+              adapterState.isNuqsUpdate = false
+            })
+          } else {
+            adapterState.isNuqsUpdate = false
+          }
+        }
       })
     },
-    [navigate, pathname]
+    [navigate, pathname, router.history]
   )
 
   const getSearchParamsSnapshot = useCallback(
@@ -143,6 +165,11 @@ function HistorySpy() {
         action.type === 'FORWARD' ||
         action.type === 'GO'
       ) {
+        resetQueues()
+      } else if (!adapterState.isNuqsUpdate) {
+        // The application navigated (eg: a link click): pending updates
+        // were queued for the previous location and must not be flushed on
+        // top of the new one (they would navigate back to the old pathname).
         resetQueues()
       }
     })
