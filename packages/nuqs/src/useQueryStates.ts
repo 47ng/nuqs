@@ -359,7 +359,7 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
         ) as Nullable<KeyMap>)
       debug(6, hookId, stateKeys, newState)
       let returnedPromise: Promise<URLSearchParams> | undefined = undefined
-      let maxDebounceTime = 0
+      let maxDebounceTime = -1
       // One abort per key sent to the throttle queue, so a non-empty list
       // also means the queue has something to flush.
       const debounceAborts: Array<
