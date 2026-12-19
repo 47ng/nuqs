@@ -17,29 +17,29 @@ catalogs:
     '@stryker-mutator/vitest-runner': 9.6.1
 
   vitest:
-    vitest: ^4.1.11
-    '@vitest/browser-playwright': ^4.1.11
-    '@vitest/coverage-v8': ^4.1.11
+    vitest: ^4.1.12
+    '@vitest/browser-playwright': ^4.1.12
+    '@vitest/coverage-v8': ^4.1.12
 
   vite:
-    vite: ^8.1.5
+    vite: ^8.1.7
 
   next:
-    next: 16.3.8
+    next: 16.4.6
 
   react-router7:
-    react-router: ^7.18.3
-    '@react-router/dev': ^7.18.3
-    '@react-router/express': ^7.18.3
-    '@react-router/node': ^7.18.3
-    '@react-router/serve': ^7.18.3
+    react-router: ^7.18.5
+    '@react-router/dev': ^7.18.5
+    '@react-router/express': ^7.18.5
+    '@react-router/node': ^7.18.5
+    '@react-router/serve': ^7.18.5
 
   react-router8:
-    react-router: ^8.3.1
-    '@react-router/dev': ^8.3.1
-    '@react-router/express': ^8.3.1
-    '@react-router/node': ^8.3.1
-    '@react-router/serve': ^8.3.1
+    react-router: ^8.5.1
+    '@react-router/dev': ^8.5.1
+    '@react-router/express': ^8.5.1
+    '@react-router/node': ^8.5.1
+    '@react-router/serve': ^8.5.1
 
   # react-router pinned below 1.170.16: TSR PR #7596 (1.170.16) resets
   # scroll on mount, and PR #7695 (1.170.17, router-core 1.171.14)
@@ -86,6 +86,11 @@ overrides:
   '@remix-run/server-runtime>@remix-run/router': 1.23.4
   '@remix-run/react>react-router': 6.30.6
   '@remix-run/react>react-router-dom': 6.30.6
+  # Security patches for transitive dependencies whose upstream ranges
+  # exclude the fixed releases (Stryker pins exact/tilde versions).
+  'typed-rest-client>qs': ^6.16.1
+  '@stryker-mutator/instrumenter>semver': ^7.8.6
+  '@stryker-mutator/core>minimatch': ^11.0.8
 
 patchedDependencies:
   '@vitest/browser-playwright': patches/@vitest__browser-playwright.patch
