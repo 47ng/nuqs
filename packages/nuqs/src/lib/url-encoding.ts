@@ -5,8 +5,10 @@ import { error } from './errors'
 // - `#`, which would end the query string and start the fragment
 // - `+`, which would be decoded as a space
 // - `?`, encoded as a precaution (it is legal inside a query)
-// Unlike values, `%`, spaces and quotes are left as-is in keys.
-const unsafeKeyCharacters = /[#&+=?]/g
+// - `%`, so that a key containing an escape sequence (eg: `a%26b`)
+//   isn't decoded into a different key when the URL is parsed
+// Unlike values, spaces and quotes are left as-is in keys.
+const unsafeKeyCharacters = /[#%&+=?]/g
 // Characters encoded in values, everything else is kept readable:
 // - `%` so it isn't decoded as part of an escape sequence (eg: `%41` -> `A`)
 // - `+` so it doesn't read as an encoded space, and spaces become `+`
