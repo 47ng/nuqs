@@ -694,6 +694,27 @@ describe('throttle: flush', () => {
     expect(queue.getQueuedQuery('a')).toBeUndefined()
   })
 
+  it('does not replay a failed URL write in the next batch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const adapter = {
+      ...createMockAdapter(),
+      autoResetQueueOnUpdate: false,
+      updateUrl: vi.fn().mockImplementationOnce(() => {
+        throw new Error('write failed')
+      })
+    }
+    const queue = new ThrottledQueue()
+    queue.push({ key: 'a', query: 'failed', options: {} })
+    const failed = queue.flush(adapter)
+    vi.runAllTimers()
+    await expect(failed).rejects.toEqual(new URLSearchParams('a=failed'))
+
+    queue.push({ key: 'b', query: 'ok', options: {} })
+    const next = queue.flush(adapter)
+    vi.runAllTimers()
+    expect((await next).toString()).toBe('b=ok')
+  })
+
   it('applies the adapter rate-limit factor to the initial delay', async () => {
     const adapter = {
       ...createMockAdapter(),

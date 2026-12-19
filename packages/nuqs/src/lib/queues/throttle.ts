@@ -245,6 +245,7 @@ export class ThrottledQueue {
       // This may fail due to rate-limiting of history methods,
       // for example Safari only allows 100 updates in a 30s window.
       console.error(error(429), items.map(([key]) => key).join(), err)
+      this.resetQueueOnNextPush = true
       return [search, err]
     }
   }
