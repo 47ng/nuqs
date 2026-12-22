@@ -20,7 +20,8 @@ function useNuqsNextAdapter(): AdapterInterface {
         return appRouterImpl.updateUrl(search, options)
       }
     },
-    autoResetQueueOnUpdate: false
+    autoResetQueueOnUpdate: false,
+    keyIsolation: false
   }
 }
 

@@ -136,7 +136,8 @@ export function useNuqsNextPagesRouterAdapter(): AdapterInterface {
   return {
     searchParams,
     updateUrl,
-    autoResetQueueOnUpdate: false
+    autoResetQueueOnUpdate: false,
+    keyIsolation: false
   }
 }
 
