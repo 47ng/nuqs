@@ -267,7 +267,11 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   useEffect(() => {
     committedPathnameRef.current = adapter.pathname ?? location.pathname
     globalThrottleQueue
-      .acknowledge(initialSearchParams, adapter.getSearchParamsSnapshot)
+      .acknowledge(
+        initialSearchParams,
+        urlKeyList,
+        adapter.getSearchParamsSnapshot
+      )
       .forEach(key => debounceController.queuedQuerySync.emit(key))
     reconcile()
   }, [searchParamsSyncKey, adapter.pathname])

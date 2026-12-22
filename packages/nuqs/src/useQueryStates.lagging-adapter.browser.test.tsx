@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from 'vitest-browser-react'
 import { page } from 'vitest/browser'
 import { unstable_createAdapterProvider } from './adapters/custom'
+import { filterSearchParams } from './adapters/lib/key-isolation'
 import { renderQueryString } from './lib/url-encoding'
 import { resetQueues } from './lib/queues/reset'
 import { parseAsString } from './parsers'
+import { useQueryState } from './useQueryState'
 import { useQueryStates } from './useQueryStates'
 
 // Adapter whose search params only follow the URL when told to,
@@ -16,7 +18,7 @@ function catchUpWithUrl() {
   adapterSearchParams = new URLSearchParams(location.search)
   listeners.forEach(listener => listener())
 }
-const LaggingAdapter = unstable_createAdapterProvider(() => ({
+const useLaggingAdapter = () => ({
   searchParams: useSyncExternalStore(
     listener => {
       listeners.add(listener)
@@ -24,11 +26,25 @@ const LaggingAdapter = unstable_createAdapterProvider(() => ({
     },
     () => adapterSearchParams
   ),
-  updateUrl(search) {
-    history.replaceState(null, '', renderQueryString(search))
+  updateUrl(search: URLSearchParams) {
+    history.replaceState(
+      null,
+      '',
+      renderQueryString(search) || location.pathname
+    )
   },
   autoResetQueueOnUpdate: false
-}))
+})
+const LaggingAdapter = unstable_createAdapterProvider(useLaggingAdapter)
+
+// Same, but each hook only gets the keys it watches.
+const LaggingIsolatedAdapter = unstable_createAdapterProvider(watchKeys => {
+  const adapter = useLaggingAdapter()
+  return {
+    ...adapter,
+    searchParams: filterSearchParams(adapter.searchParams, watchKeys)
+  }
+})
 
 const urlValue = (key: string) => new URLSearchParams(location.search).get(key)
 
@@ -54,6 +70,27 @@ function Probe() {
         onClick={() => void setValues({ b: 'x' })}
       />
       <output data-testid="a">{a}</output>
+    </>
+  )
+}
+
+function Sibling() {
+  const [, setC] = useQueryState('c')
+  return <button data-testid="write-c" onClick={() => void setC('x')} />
+}
+
+function ClearProbe() {
+  const [{ b }, setValues] = useQueryStates({
+    b: parseAsString,
+    c: parseAsString
+  })
+  return (
+    <>
+      <button
+        data-testid="clear-b"
+        onClick={() => void setValues({ b: null })}
+      />
+      <output data-testid="b">{b ?? 'null'}</output>
     </>
   )
 }
@@ -95,5 +132,25 @@ describe('useQueryStates: adapter lagging behind the URL', () => {
     history.replaceState(null, '', `?${search}`)
     catchUpWithUrl()
     await expect.element(page.getByTestId('a')).toHaveTextContent('other')
+  })
+
+  // Regression for https://github.com/47ng/nuqs/issues/1677
+  it('keeps a key cleared when a hook that does not watch it syncs', async () => {
+    history.replaceState(null, '', '?b=old')
+    catchUpWithUrl()
+    await render(
+      <LaggingIsolatedAdapter>
+        <Sibling />
+        <ClearProbe />
+      </LaggingIsolatedAdapter>
+    )
+    await expect.element(page.getByTestId('b')).toHaveTextContent('old')
+    await click('clear-b')
+    await expect.poll(() => urlValue('b')).toBeNull()
+    await click('write-c')
+    await expect.poll(() => urlValue('c')).toBe('x')
+    await expect.element(page.getByTestId('b')).toHaveTextContent('null')
+    catchUpWithUrl()
+    await expect.element(page.getByTestId('b')).toHaveTextContent('null')
   })
 })

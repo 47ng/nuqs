@@ -85,10 +85,13 @@ export class ThrottledQueue {
   // Adapters that update their search params in a transition can lag behind
   // the URL, so flushed values stay readable until the adapter catches up,
   // or until the URL changes to something else.
+  // Adapters with key isolation only expose the keys a hook watches: any other
+  // key looks empty, which says nothing about the adapter having caught up.
   // Returns the keys whose dropped value differs from the adapter's,
   // as hooks rendered with it need to sync again.
   acknowledge(
     adapterSearchParams: URLSearchParams,
+    watchKeys: string[],
     getSearchParamsSnapshot: () => URLSearchParams = getSearchParamsSnapshotFromLocation
   ): string[] {
     const urlSearchParams = getSearchParamsSnapshot()
@@ -98,7 +101,7 @@ export class ThrottledQueue {
       const urlQuery = urlSearchParams.getAll(key)
       const flushedQuery = query === null ? [] : [query].flat()
       if (
-        compareQuery(adapterQuery, urlQuery) ||
+        (watchKeys.includes(key) && compareQuery(adapterQuery, urlQuery)) ||
         !compareQuery(flushedQuery, urlQuery)
       ) {
         this.flushedMap.delete(key)
