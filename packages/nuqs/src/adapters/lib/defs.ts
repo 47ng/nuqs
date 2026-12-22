@@ -22,11 +22,24 @@ export type AdapterInterface = {
   updateUrl: UpdateUrlFunction
   getSearchParamsSnapshot?: () => URLSearchParams
   rateLimitFactor?: number
+  /**
+   * Whether to clear queued values once they are written to the URL
+   * (default: true). Set to false when `searchParams` can lag behind the URL
+   * (eg: when updated in a transition), so that hooks keep reading the values
+   * they wrote until `searchParams` shows them.
+   */
   autoResetQueueOnUpdate?: boolean
   /**
-   * Whether `searchParams` only holds the keys a hook watches (default: true).
-   * Set to false when it holds every key, so that with
-   * `autoResetQueueOnUpdate: false` any hook can acknowledge flushed values.
+   * Whether `searchParams` can be out of date for keys the hook doesn't watch
+   * (default: true), eg: when it only holds the watched keys.
+   * Only used with `autoResetQueueOnUpdate: false`.
+   *
+   * Set to false when every key in `searchParams` is as up to date as the
+   * watched ones, so that any hook can confirm a queued value once it shows it.
+   * Setting it to false wrongly makes hooks render outdated values while the
+   * URL updates (#1677). Leaving it to true when it could be false keeps
+   * queued values around longer, so a hook mounting meanwhile can render one
+   * that the URL has since changed.
    */
   keyIsolation?: boolean
 }

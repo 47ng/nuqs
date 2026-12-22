@@ -32,9 +32,8 @@ export function getSearchParamsSnapshotFromLocation(): URLSearchParams {
 
 export class ThrottledQueue {
   updateMap: UpdateMap = new Map()
-  // Flushed values kept readable until a hook watching their key sees them in
-  // its adapter's search params, or the URL no longer holds them
-  // (see `acknowledge`).
+  // Flushed values kept readable until a hook's adapter search params show
+  // them, or the URL no longer holds them (see `acknowledge`).
   flushedMap: UpdateMap = new Map()
   options: Required<AdapterOptions> = {
     history: 'replace',
@@ -84,27 +83,28 @@ export class ThrottledQueue {
   }
 
   // Adapters that update their search params in a transition can lag behind
-  // the URL, so flushed values stay readable until the adapter catches up,
-  // or until the URL changes to something else.
-  // Adapters with key isolation only show the keys a hook watches, so other
-  // keys being absent doesn't mean that the adapter caught up: pass the hook's
-  // URL keys as `watchKeys` for them, and leave it out when all keys are shown.
-  // Once a hook watching a key shows its flushed value, its adapter notifies
-  // later changes itself, so the key is dropped without being returned.
+  // the URL, so flushed values stay readable until a hook's adapter search
+  // params show them, or until the URL changes to something else.
+  // With key isolation, a hook's search params only hold the keys it watches,
+  // so other keys being absent doesn't mean they caught up: pass the hook's
+  // URL keys as `visibleKeys`, and leave it out when all keys are up to date.
+  // A key is dropped silently once a hook shows its flushed value: hooks
+  // rendering it get later changes from their adapter (assuming they share
+  // its state, which a hook mounting mid-update may not).
   // Returns the keys dropped because the URL no longer holds their flushed
-  // value, before a hook watching them confirmed it. Hooks that rendered the
-  // queued value need to sync again, as their adapter may have no change to
-  // notify (eg: when the URL goes back to the value it still shows).
+  // value before a hook showed it. Hooks that rendered the queued value need
+  // to sync again, as their adapter may have no change to notify (eg: when
+  // the URL goes back to the value it still shows).
   acknowledge(
     adapterSearchParams: URLSearchParams,
-    watchKeys?: string[],
+    visibleKeys?: string[],
     getSearchParamsSnapshot: () => URLSearchParams = getSearchParamsSnapshotFromLocation
   ): string[] {
     const urlSearchParams = getSearchParamsSnapshot()
     const changedKeys: string[] = []
     for (const [key, query] of this.flushedMap) {
       if (
-        (!watchKeys || watchKeys.includes(key)) &&
+        (!visibleKeys || visibleKeys.includes(key)) &&
         compareQuery([query ?? []].flat(), adapterSearchParams.getAll(key))
       ) {
         this.flushedMap.delete(key)

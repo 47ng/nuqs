@@ -130,7 +130,8 @@ export function NuqsTestingAdapter({
     updateUrl,
     getSearchParamsSnapshot,
     rateLimitFactor,
-    autoResetQueueOnUpdate
+    autoResetQueueOnUpdate,
+    keyIsolation: false
   })
   return createElement(
     context.Provider,

@@ -5,8 +5,9 @@ import { useEffect } from 'react'
 
 let setC: (value: string) => void
 
-// Must render before the Watcher: its acknowledge effect (watching only `c`)
-// runs first, and used to drop the cleared `b` with key isolation (#1677).
+// Rendered before the Watcher, so that this hook's acknowledge effect
+// (watching only `c`) runs first. It used to drop the cleared `b` with key
+// isolation (#1677).
 function Sibling() {
   const [, set] = useQueryState('c', parseAsString)
   useEffect(() => {

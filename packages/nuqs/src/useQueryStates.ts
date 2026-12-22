@@ -265,7 +265,8 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   // render-time reconcile there (a stale frame until the next URL change, #1273).
   // It also lets the queue drop flushed values once the adapter shows them
   // (#1612), and syncs hooks on keys whose flushed value the URL no longer holds.
-  // Adapters with key isolation can only show this hook's keys (#1677).
+  // With key isolation (the default), the adapter only shows this hook's URL
+  // keys, so only those can be confirmed here (#1677).
   useEffect(() => {
     committedPathnameRef.current = adapter.pathname ?? location.pathname
     globalThrottleQueue

@@ -434,7 +434,7 @@ describe('throttle: acknowledgement of flushed values', () => {
     queue.push({ key: 'selected', query: null, options: {} })
     await flush(queue)
     queue.push({ key: 'filter', query: 'x', options: {} })
-    // Without `watchKeys`, the adapter search params hold every key
+    // Without `visibleKeys`, the adapter search params hold every key
     queue.acknowledge(new URLSearchParams('?selected=old'), undefined, url(''))
     expect(queue.getQueuedQuery('selected')).toBeNull()
     const changed = queue.acknowledge(

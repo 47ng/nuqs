@@ -6,6 +6,7 @@ import { unstable_createAdapterProvider } from './adapters/custom'
 import { filterSearchParams } from './adapters/lib/key-isolation'
 import { renderQueryString } from './lib/url-encoding'
 import { resetQueues } from './lib/queues/reset'
+import { globalThrottleQueue } from './lib/queues/throttle'
 import { parseAsString } from './parsers'
 import { useQueryState } from './useQueryState'
 import { useQueryStates } from './useQueryStates'
@@ -41,8 +42,7 @@ const LaggingAdapter = unstable_createAdapterProvider(() => ({
   keyIsolation: false
 }))
 
-// Same, but hooks only see the keys they watch (the default, as in all
-// adapters but the Next.js ones)
+// Same, but hooks only see the keys they watch (key isolation, the default)
 const IsolatedLaggingAdapter = unstable_createAdapterProvider(watchKeys => {
   const adapter = useLaggingAdapter()
   return {
@@ -239,6 +239,8 @@ describe('useQueryStates: lagging adapter with key isolation', () => {
     await click('write-b-again')
     await expect.poll(() => urlValue('b')).toBe('y')
     expect(committed).toEqual(['old', null])
+    // The watcher confirmed the cleared `a` URL key once its adapter showed it
+    expect(globalThrottleQueue.getQueuedQuery('a')).toBeUndefined()
   })
 
   it('syncs a cleared key when its value is restored in the URL', async () => {
