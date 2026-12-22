@@ -263,11 +263,17 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   // leaves `searchParamsSyncKey` unchanged, so without it the recorded pathname
   // would stay frozen on the previous route and wrongly gate off the next
   // render-time reconcile there (a stale frame until the next URL change, #1273).
-  // It also lets the queue drop flushed values once the adapter shows them (#1612).
+  // It also lets the queue drop flushed values once the adapter shows them
+  // (#1612), and syncs hooks on keys whose flushed value the URL no longer holds.
+  // Adapters with key isolation can only show this hook's keys (#1677).
   useEffect(() => {
     committedPathnameRef.current = adapter.pathname ?? location.pathname
     globalThrottleQueue
-      .acknowledge(initialSearchParams, adapter.getSearchParamsSnapshot)
+      .acknowledge(
+        initialSearchParams,
+        adapter.keyIsolation === false ? undefined : urlKeyList,
+        adapter.getSearchParamsSnapshot
+      )
       .forEach(key => debounceController.queuedQuerySync.emit(key))
     reconcile()
   }, [searchParamsSyncKey, adapter.pathname])

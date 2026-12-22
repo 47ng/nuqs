@@ -23,4 +23,10 @@ export type AdapterInterface = {
   getSearchParamsSnapshot?: () => URLSearchParams
   rateLimitFactor?: number
   autoResetQueueOnUpdate?: boolean
+  /**
+   * Whether `searchParams` only holds the keys a hook watches (default: true).
+   * Set to false when it holds every key, so that with
+   * `autoResetQueueOnUpdate: false` any hook can acknowledge flushed values.
+   */
+  keyIsolation?: boolean
 }

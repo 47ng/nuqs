@@ -32,8 +32,9 @@ export function getSearchParamsSnapshotFromLocation(): URLSearchParams {
 
 export class ThrottledQueue {
   updateMap: UpdateMap = new Map()
-  // Flushed values kept readable until the adapter's search params match
-  // the URL for their key, or the URL no longer holds them (see `acknowledge`).
+  // Flushed values kept readable until a hook watching their key sees them in
+  // its adapter's search params, or the URL no longer holds them
+  // (see `acknowledge`).
   flushedMap: UpdateMap = new Map()
   options: Required<AdapterOptions> = {
     history: 'replace',
@@ -85,28 +86,35 @@ export class ThrottledQueue {
   // Adapters that update their search params in a transition can lag behind
   // the URL, so flushed values stay readable until the adapter catches up,
   // or until the URL changes to something else.
-  // Returns the keys whose dropped value differs from the adapter's,
-  // as hooks rendered with it need to sync again.
+  // Adapters with key isolation only show the keys a hook watches, so other
+  // keys being absent doesn't mean that the adapter caught up: pass the hook's
+  // URL keys as `watchKeys` for them, and leave it out when all keys are shown.
+  // Once a hook watching a key shows its flushed value, its adapter notifies
+  // later changes itself, so the key is dropped without being returned.
+  // Returns the keys dropped because the URL no longer holds their flushed
+  // value, before a hook watching them confirmed it. Hooks that rendered the
+  // queued value need to sync again, as their adapter may have no change to
+  // notify (eg: when the URL goes back to the value it still shows).
   acknowledge(
     adapterSearchParams: URLSearchParams,
+    watchKeys?: string[],
     getSearchParamsSnapshot: () => URLSearchParams = getSearchParamsSnapshotFromLocation
   ): string[] {
     const urlSearchParams = getSearchParamsSnapshot()
     const changedKeys: string[] = []
-    this.flushedMap.forEach((query, key) => {
-      const adapterQuery = adapterSearchParams.getAll(key)
-      const urlQuery = urlSearchParams.getAll(key)
-      const flushedQuery = query === null ? [] : [query].flat()
+    for (const [key, query] of this.flushedMap) {
       if (
-        compareQuery(adapterQuery, urlQuery) ||
-        !compareQuery(flushedQuery, urlQuery)
+        (!watchKeys || watchKeys.includes(key)) &&
+        compareQuery([query ?? []].flat(), adapterSearchParams.getAll(key))
       ) {
         this.flushedMap.delete(key)
-        if (!compareQuery(adapterQuery, flushedQuery)) {
-          changedKeys.push(key)
-        }
+      } else if (
+        !compareQuery([query ?? []].flat(), urlSearchParams.getAll(key))
+      ) {
+        this.flushedMap.delete(key)
+        changedKeys.push(key)
       }
-    })
+    }
     return changedKeys
   }
 
