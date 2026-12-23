@@ -490,7 +490,10 @@ export function parseAsArrayOf<ItemType>(
         .map((item, index) =>
           safeParse(
             itemParser.parse,
-            item.replaceAll(encodedSeparator, separator),
+            item
+              .split('%25')
+              .map(part => part.replaceAll(encodedSeparator, separator))
+              .join('%'),
             `[${index}]`
           )
         )
@@ -502,7 +505,9 @@ export function parseAsArrayOf<ItemType>(
           const str = itemParser.serialize
             ? itemParser.serialize(value)
             : String(value)
-          return str.replaceAll(separator, encodedSeparator)
+          return str
+            .replaceAll('%', '%25')
+            .replaceAll(separator, encodedSeparator)
         })
         .join(separator),
     eq: (a, b) => compareArrays(a, b, itemEq)
