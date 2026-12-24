@@ -147,8 +147,7 @@ describe('debounce: DebounceController', () => {
       100,
       fakeAdapter
     )
-    const queue = controller.queues.get('key')
-    expect(queue).toBeInstanceOf(DebouncedPromiseQueue)
+    expect(controller.entries['key']?.[0].query).toEqual('value')
     vi.runAllTimers()
     await expect(promise).resolves.toEqual(new URLSearchParams('?key=value'))
     expect(fakeAdapter.updateUrl).toHaveBeenCalledExactlyOnceWith(
@@ -192,6 +191,101 @@ describe('debounce: DebounceController', () => {
     await expect(promise1).resolves.toEqual(new URLSearchParams('?a=a'))
     await expect(promise2).resolves.toEqual(new URLSearchParams('?b=b'))
     expect(fakeAdapter.updateUrl).toHaveBeenCalledTimes(2)
+  })
+  it('flushes keys pushed together in a single update', async () => {
+    vi.useFakeTimers()
+    const fakeAdapter: UpdateQueueAdapterContext = {
+      updateUrl: vi.fn<UpdateUrlFunction>(),
+      getSearchParamsSnapshot() {
+        return new URLSearchParams()
+      }
+    }
+    const controller = new DebounceController()
+    const token = {}
+    const promise = controller.push(
+      { key: 'a', query: 'a', options: {} },
+      100,
+      fakeAdapter,
+      undefined,
+      token
+    )
+    controller.push(
+      { key: 'b', query: 'b', options: {} },
+      100,
+      fakeAdapter,
+      undefined,
+      token
+    )
+    expect(controller.getQueuedQuery('a')).toEqual('a')
+    expect(controller.getQueuedQuery('b')).toEqual('b')
+    vi.runAllTimers()
+    await expect(promise).resolves.toEqual(new URLSearchParams('?a=a&b=b'))
+    expect(fakeAdapter.updateUrl).toHaveBeenCalledExactlyOnceWith(
+      new URLSearchParams('?a=a&b=b'),
+      {
+        history: 'replace',
+        scroll: false,
+        shallow: true
+      }
+    )
+  })
+  it('lets a later single-key update take over only that key', async () => {
+    vi.useFakeTimers()
+    const fakeAdapter: UpdateQueueAdapterContext = {
+      updateUrl: vi.fn<UpdateUrlFunction>(),
+      getSearchParamsSnapshot() {
+        return new URLSearchParams()
+      }
+    }
+    const controller = new DebounceController()
+    // Avoid the throttle queue adding its own delay to the first flush.
+    controller.throttle.lastFlushedAt = performance.now() - 1_000
+    const token = {}
+    const firstPromise = controller.push(
+      { key: 'a', query: 'a1', options: {} },
+      100,
+      fakeAdapter,
+      undefined,
+      token
+    )
+    controller.push(
+      { key: 'b', query: 'b1', options: {} },
+      100,
+      fakeAdapter,
+      undefined,
+      token
+    )
+    vi.advanceTimersByTime(50)
+    const secondPromise = controller.push(
+      { key: 'a', query: 'a2', options: {} },
+      100,
+      fakeAdapter
+    )
+    vi.advanceTimersByTime(50)
+    await vi.advanceTimersByTimeAsync(1)
+    // b kept its original deadline, a is still debouncing.
+    expect(fakeAdapter.updateUrl).toHaveBeenCalledExactlyOnceWith(
+      new URLSearchParams('?b=b1'),
+      {
+        history: 'replace',
+        scroll: false,
+        shallow: true
+      }
+    )
+    expect(controller.getQueuedQuery('a')).toEqual('a2')
+    vi.advanceTimersByTime(50)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(secondPromise).resolves.toEqual(new URLSearchParams('?a=a2'))
+    await expect(firstPromise).resolves.toEqual(new URLSearchParams('?a=a2'))
+    expect(fakeAdapter.updateUrl).toHaveBeenCalledTimes(2)
+    expect(fakeAdapter.updateUrl).toHaveBeenLastCalledWith(
+      new URLSearchParams('?a=a2'),
+      {
+        history: 'replace',
+        scroll: false,
+        shallow: true
+      }
+    )
   })
   it('flushes with the adapter of the most recent push', async () => {
     vi.useFakeTimers()
@@ -412,14 +506,12 @@ describe('debounce: DebounceController', () => {
       100,
       fakeAdapter
     )
-    const queue = controller.queues.get('key')
-    expect(queue).toBeInstanceOf(DebouncedPromiseQueue)
+    const entry = controller.entries['key']
+    expect(entry?.[2]).not.toBeNull()
     controller.abortAll()
-    expect(controller.queues.size).toEqual(0)
-    expect(queue!.queuedValue).toBeUndefined()
+    expect(Object.keys(controller.entries)).toHaveLength(0)
+    expect(entry![2]).toBeNull()
     await expect(promise).resolves.toEqual(new URLSearchParams())
-    await expect(queue!.resolvers.promise).resolves.toEqual(
-      new URLSearchParams()
-    )
+    await expect(entry![1].promise).resolves.toEqual(new URLSearchParams())
   })
 })
