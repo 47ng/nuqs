@@ -4,9 +4,11 @@ import { error } from './errors'
 // - `&` and `=`, which would start a new pair or split the key from its value
 // - `#`, which would end the query string and start the fragment
 // - `+`, which would be decoded as a space
+// - `%`, which could be decoded as part of an escape sequence
 // - `?`, encoded as a precaution (it is legal inside a query)
-// Unlike values, `%`, spaces and quotes are left as-is in keys.
-const unsafeKeyCharacters = /[#&+=?]/g
+// - Tabs and newlines (TAB, LF, CR), which the URL parser removes
+// - NUL, which can truncate a relative query in Firefox
+const unsafeKeyCharacters = /[\0\t\n\r#%&+=?]/g
 // Characters encoded in values, everything else is kept readable:
 // - `%` so it isn't decoded as part of an escape sequence (eg: `%41` -> `A`)
 // - `+` so it doesn't read as an encoded space, and spaces become `+`
