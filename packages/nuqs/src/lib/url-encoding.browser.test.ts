@@ -146,9 +146,31 @@ describe('url-encoding/renderQueryString', () => {
     const search = new URLSearchParams()
     search.set('a &b?c=d#e%f+g"h\'i`j<k>l(m)n*o,p.q:r;s/t', 'value')
     expect(renderQueryString(search)).toBe(
-      '?a %26b%3Fc%3Dd%23e%f%2Bg"h\'i`j<k>l(m)n*o,p.q:r;s/t=value'
+      '?a %26b%3Fc%3Dd%23e%25f%2Bg"h\'i`j<k>l(m)n*o,p.q:r;s/t=value'
     )
   })
+  test.each([
+    ['%00', ''],
+    ['%09', ''],
+    ['%0A', ''],
+    ['%0D', ''],
+    ['%2541', 'A'],
+    ['%25FF', '%EF%BF%BD']
+  ])(
+    'preserves %s in query keys when the rendered URL is parsed',
+    (encodedCharacter, otherKeySuffix) => {
+      const search = new URLSearchParams(
+        `foo${encodedCharacter}=bar&foo${otherKeySuffix}=baz`
+      )
+      search.set('egg', 'spam')
+
+      const query = renderQueryString(search)
+      const url = new URL(query, 'http://example.com')
+
+      expect(query).toContain(`?foo${encodedCharacter}=bar&`)
+      expect([...url.searchParams]).toEqual([...search])
+    }
+  )
   test('emits a warning if the URL is too long', () => {
     const search = new URLSearchParams()
     search.set('a', 'a'.repeat(2000))
