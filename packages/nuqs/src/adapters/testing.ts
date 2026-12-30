@@ -111,7 +111,7 @@ export function NuqsTestingAdapter({
       const queryString = renderQueryString(search)
       const searchParams = new URLSearchParams(search) // make a copy
       if (hasMemory) {
-        setSearchParams(searchParams)
+        setSearchParams(new URLSearchParams(search))
         locationSearchRef.current = queryString
       }
       onUrlUpdate?.({
