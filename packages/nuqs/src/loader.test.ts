@@ -140,6 +140,26 @@ describe('loader', () => {
         b: 2
       })
     })
+    it('ignores fragments in query-only URLs but keeps encoded hashes', () => {
+      const load = createLoader({ q: parseAsString, sort: parseAsString })
+      expect(load('?q=C%23#reviews&sort=price')).toEqual({
+        q: 'C#',
+        sort: null
+      })
+    })
+    it('round-trips a query serialized with a fragment-only base', () => {
+      const parsers = { q: parseAsString, sort: parseAsString }
+      const serialize = createSerializer(parsers)
+      const load = createLoader(parsers)
+
+      const url = serialize('#reviews&sort=price', { q: 'boots' })
+      expect(url).toBe('?q=boots#reviews&sort=price')
+      expect(load(url)).toEqual({ q: 'boots', sort: null })
+    })
+    it('keeps literal hashes in bare search params', () => {
+      const load = createLoader({ q: parseAsString })
+      expect(load('q=C#')).toEqual({ q: 'C#' })
+    })
     it('supports urlKeys', () => {
       const load = createLoader(
         {
