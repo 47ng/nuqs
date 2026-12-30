@@ -12,4 +12,12 @@ describe('search-params/getSearchParams (environment-independent)', () => {
   it('ignores the hash of a search string', () => {
     expect(getSearchParams('?a=1#hash').get('a')).toBe('1')
   })
+  it('reads search params from a full URL without location defined', () => {
+    const received = getSearchParams('https://example.com/path?a=1&b=2#hash')
+    expect(received.toString()).toBe('a=1&b=2')
+  })
+  it('reads search params from a relative path without location defined', () => {
+    const received = getSearchParams('/path/to/?a=1&b=2#hash')
+    expect(received.toString()).toBe('a=1&b=2')
+  })
 })

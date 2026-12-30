@@ -35,7 +35,9 @@ export function getSearchParams(url: string | URL): URLSearchParams {
     return new URLSearchParams(hashIndex === -1 ? url : url.slice(0, hashIndex))
   }
   try {
-    return new URL(url, location.href).searchParams
+    const base =
+      typeof location === 'undefined' ? 'http://localhost' : location.href
+    return new URL(url, base).searchParams
   } catch {
     return new URLSearchParams(url)
   }
