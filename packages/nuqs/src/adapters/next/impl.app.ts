@@ -30,6 +30,13 @@ function onPopState() {
   resetQueues()
 }
 
+export function usePopStateQueueReset(): void {
+  useEffect(() => {
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+}
+
 function onHistoryStateUpdate() {
   // Doing this after the end of the current render work because of the error:
   // "useInsertionEffect cannot schedule updates"
@@ -99,11 +106,7 @@ export function NavigationSpy() {
     prevPathname.current = pathname
     globalThrottleQueue.reset()
   }
-  useEffect(() => {
-    patchHistory()
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [])
+  useEffect(patchHistory, [])
   return null
 }
 
