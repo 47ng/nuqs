@@ -351,8 +351,8 @@ import { coordinatesCache } from './searchParams'
 export function Server() {
   const { lat, lng } = coordinatesCache.all()
   // or access keys individually:
-  const lat = coordinatesCache.get('lat')
-  const lng = coordinatesCache.get('lng')
+  // const lat = coordinatesCache.get('lat')
+  // const lng = coordinatesCache.get('lng')
   return (
     <span>
       Latitude: {lat} - Longitude: {lng}
