@@ -60,25 +60,43 @@ export class DebouncedPromiseQueue<ValueType, OutputType> {
 
 // --
 
-type DebouncedUpdateQueue = DebouncedPromiseQueue<
-  Omit<UpdateQueuePushArgs, 'timeMs'>,
-  URLSearchParams
->
+type DebouncedUpdate = Omit<UpdateQueuePushArgs, 'timeMs'>
+
+// [update, resolvers, batch]
+type DebouncedEntry = [
+  DebouncedUpdate,
+  Resolvers<URLSearchParams>,
+  DebouncedBatch | null
+]
+
+// Keys pushed with the same token (one setter call) with the same debounce
+// time share a batch, so they share a single timer and flush in one URL
+// update. A later update for one of those keys moves only that key to a
+// new batch, leaving the others on their original deadline.
+// [entries, timer, timeMs, token]
+type DebouncedBatch = [
+  Set<DebouncedEntry>,
+  AbortController,
+  number,
+  object | undefined
+]
 
 export class DebounceController {
-  throttleQueue: ThrottledQueue
-  queues: Map<string, DebouncedUpdateQueue> = new Map()
+  throttle: ThrottledQueue
+  entries: Record<string, DebouncedEntry> = Object.create(null)
+  last: DebouncedBatch | null = null
   queuedQuerySync: Emitter<Record<string, undefined>> = createEmitter()
 
-  constructor(throttleQueue: ThrottledQueue = new ThrottledQueue()) {
-    this.throttleQueue = throttleQueue
+  constructor(throttle: ThrottledQueue = new ThrottledQueue()) {
+    this.throttle = throttle
   }
 
   push(
-    update: Omit<UpdateQueuePushArgs, 'timeMs'>,
+    update: DebouncedUpdate,
     timeMs: number,
     adapter: UpdateQueueAdapterContext,
-    processUrlSearchParams?: (search: URLSearchParams) => URLSearchParams
+    processUrlSearchParams?: (search: URLSearchParams) => URLSearchParams,
+    token?: object
   ): Promise<URLSearchParams> {
     if (!Number.isFinite(timeMs)) {
       const getSnapshot =
@@ -86,70 +104,112 @@ export class DebounceController {
       return Promise.resolve(getSnapshot())
     }
     const key = update.key
-    let queue = this.queues.get(key)
-    if (!queue) {
-      debug(15, key)
-      queue = new DebouncedPromiseQueue()
-      this.queues.set(key, queue)
+    let entry = this.entries[key]
+    let batch = token && token === this.last?.[3] ? this.last : null
+    if (!batch || batch[2] !== timeMs || entry?.[2] === batch) {
+      batch = [new Set(), new AbortController(), timeMs, token]
+      timeout(
+        () => this.flush(batch!, adapter, processUrlSearchParams),
+        timeMs,
+        batch[1].signal
+      )
     }
+    this.last = batch
+    if (entry?.[2]) {
+      // Take over this key from its previous batch. Its resolvers are
+      // kept, so promises returned for the earlier update settle with
+      // the flush that eventually writes this key.
+      this.detach(entry)
+      entry[0] = update
+    } else {
+      entry = [update, withResolvers(), null]
+      this.entries[key] = entry
+    }
+    entry[2] = batch
+    batch[0].add(entry)
     debug(17, update)
-    // A restarted debounce must flush with the adapter
-    // and processUrlSearchParams of its latest push.
-    const flush = () => {
-      this.throttleQueue.push(update)
-      return this.throttleQueue
-        .flush(adapter, processUrlSearchParams)
-        .finally(() => {
-          if (this.queues.get(key)?.queuedValue === undefined) {
-            debug(16, key)
-            this.queues.delete(key)
-          }
-          this.queuedQuerySync.emit(key)
-        })
-    }
-    const promise = queue.push(update, timeMs, flush)
     this.queuedQuerySync.emit(key)
-    return promise
+    return entry[1].promise
+  }
+
+  private detach(entry: DebouncedEntry): void {
+    const batch = entry[2]
+    if (batch?.[0].delete(entry) && batch[0].size === 0) {
+      batch[1].abort()
+    }
+    entry[2] = null
+  }
+
+  private flush(
+    batch: DebouncedBatch,
+    adapter: UpdateQueueAdapterContext,
+    processUrlSearchParams?: (search: URLSearchParams) => URLSearchParams
+  ): Promise<URLSearchParams> {
+    batch[1].abort()
+    const entries = [...batch[0]]
+    for (const entry of entries) {
+      entry[2] = null
+      this.throttle.push(entry[0])
+    }
+    const settle = (search: URLSearchParams, error?: unknown) => {
+      for (const entry of entries) {
+        const key = entry[0].key
+        if (this.entries[key] === entry) {
+          debug(16, key)
+          delete this.entries[key]
+        }
+        this.queuedQuerySync.emit(key)
+        if (error === undefined) {
+          entry[1].resolve(search)
+        } else {
+          entry[1].reject(error)
+        }
+      }
+      return search
+    }
+    return this.throttle.flush(adapter, processUrlSearchParams).then(
+      search => settle(search),
+      error => settle(error, error)
+    )
   }
 
   abort(
     key: string
   ): (promise: Promise<URLSearchParams>) => Promise<URLSearchParams> {
-    const queue = this.queues.get(key)
-    if (!queue) {
+    const entry = this.entries[key]
+    if (!entry) {
       return passThrough => passThrough
     }
-    debug(18, key, queue.queuedValue?.query)
-    this.queues.delete(key)
-    queue.abort() // Don't run to completion
+    debug(18, key, entry[2] && entry[0].query)
+    this.detach(entry)
+    delete this.entries[key]
     this.queuedQuerySync.emit(key)
     return promise => {
-      promise.then(queue.resolvers.resolve, queue.resolvers.reject)
+      promise.then(entry[1].resolve, entry[1].reject)
       // Don't chain: keep reference equality
       return promise
     }
   }
 
   abortAll(): void {
-    for (const [key, queue] of this.queues.entries()) {
-      debug(18, key, queue.queuedValue?.query)
-      queue.abort()
+    for (const entry of Object.values(this.entries)) {
+      const key = entry[0].key
+      debug(18, key, entry[2] && entry[0].query)
+      entry[2]?.[1].abort()
+      entry[2] = null
       // todo: Better abort handling
-      queue.resolvers.resolve(new URLSearchParams()) // Don't leave the Promise pending
+      entry[1].resolve(new URLSearchParams()) // Don't leave the Promise pending
+      delete this.entries[key]
       this.queuedQuerySync.emit(key)
     }
-    this.queues.clear()
   }
 
   getQueuedQuery(key: string): Query | null | undefined {
     // The debounced queued values are more likely to be up-to-date
     // than any updates pending in the throttle queue, which comes last
     // in the update chain.
-    const debouncedQueued = this.queues.get(key)?.queuedValue?.query
-    if (debouncedQueued !== undefined) {
-      return debouncedQueued
-    }
-    return this.throttleQueue.getQueuedQuery(key)
+    const entry = this.entries[key]
+    return entry?.[2] ? entry[0].query : this.throttle.getQueuedQuery(key)
   }
 }
 

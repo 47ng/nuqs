@@ -1292,6 +1292,35 @@ describe('useQueryStates: update sequencing', () => {
     expect(onUrlUpdate.mock.calls[1]![0].queryString).toEqual('?b=fast&a=slow')
   })
 
+  it('flushes debounced keys from one update in a single URL update', async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>()
+    const { result, act } = await renderHook(
+      () =>
+        useQueryStates(
+          {
+            a: parseAsString,
+            b: parseAsString
+          },
+          { limitUrlUpdates: debounce(100) }
+        ),
+      {
+        wrapper: withNuqsTestingAdapter({
+          onUrlUpdate,
+          rateLimitFactor: 1,
+          hasMemory: true
+        })
+      }
+    )
+    let p: Promise<URLSearchParams> | undefined = undefined
+    await act(async () => {
+      p = result.current[1]({ a: 'a', b: 'b' })
+      return p
+    })
+    await expect(p).resolves.toEqual(new URLSearchParams('?a=a&b=b'))
+    expect(onUrlUpdate).toHaveBeenCalledOnce()
+    expect(onUrlUpdate.mock.calls[0]![0].queryString).toEqual('?a=a&b=b')
+  })
+
   it('does flush when pushing throttled updates', async () => {
     const onUrlUpdate = vi.fn<OnUrlUpdateFunction>()
     const { result, act } = await renderHook(
