@@ -578,6 +578,27 @@ describe('useQueryStates: rendering & bail-out', () => {
 })
 
 describe('useQueryStates: urlKeys remapping', () => {
+  it('reconciles state when two URL aliases are swapped', async () => {
+    const { result, rerender } = await renderHook(
+      ({ swap = false }: { swap?: boolean } = {}) =>
+        useQueryStates(
+          { first: parseAsString, second: parseAsString },
+          {
+            urlKeys: swap
+              ? { first: 'b', second: 'a' }
+              : { first: 'a', second: 'b' }
+          }
+        ),
+      {
+        initialProps: { swap: false },
+        wrapper: withNuqsTestingAdapter({ searchParams: '?a=A&b=B' })
+      }
+    )
+    expect(result.current[0]).toEqual({ first: 'A', second: 'B' })
+    await rerender({ swap: true })
+    expect(result.current[0]).toEqual({ first: 'B', second: 'A' })
+  })
+
   it('uses the object key names by default', async () => {
     const onUrlUpdate = vi.fn<OnUrlUpdateFunction>()
     const useTestHook = () =>
