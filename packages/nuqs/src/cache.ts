@@ -86,6 +86,10 @@ export function createSearchParamsCache<Parsers extends ParserMap>(
         // so we can safely return the same cached result (an example of when
         // this occurs would be if parse was called in generateMetadata as well
         // as the page itself).
+        if (loaderOptions.strict) {
+          // An earlier non-strict parse may have swallowed invalid values
+          load(searchParams, loaderOptions)
+        }
         return all()
       }
       // Different inputs in the same request - fail
@@ -116,8 +120,8 @@ export function createSearchParamsCache<Parsers extends ParserMap>(
     return parseSync(searchParams, loaderOptions)
   }
   function all() {
-    const { searchParams } = getCache()
-    if (Object.keys(searchParams).length === 0) {
+    const { searchParams, [$input]: input } = getCache()
+    if (!input) {
       throw new Error(error(500))
     }
     return searchParams as ParsedSearchParams
