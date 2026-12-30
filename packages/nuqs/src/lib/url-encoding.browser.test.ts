@@ -146,8 +146,15 @@ describe('url-encoding/renderQueryString', () => {
     const search = new URLSearchParams()
     search.set('a &b?c=d#e%f+g"h\'i`j<k>l(m)n*o,p.q:r;s/t', 'value')
     expect(renderQueryString(search)).toBe(
-      '?a %26b%3Fc%3Dd%23e%f%2Bg"h\'i`j<k>l(m)n*o,p.q:r;s/t=value'
+      '?a %26b%3Fc%3Dd%23e%25f%2Bg"h\'i`j<k>l(m)n*o,p.q:r;s/t=value'
     )
+  })
+  test('keys containing an escape sequence are not decoded twice', () => {
+    const search = new URLSearchParams('?filter%255Bname%255D=foo')
+    expect(search.get('filter%5Bname%5D')).toBe('foo')
+    const query = renderQueryString(search)
+    expect(query).toBe('?filter%255Bname%255D=foo')
+    expect(new URLSearchParams(query).get('filter%5Bname%5D')).toBe('foo')
   })
   test('emits a warning if the URL is too long', () => {
     const search = new URLSearchParams()
