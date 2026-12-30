@@ -67,6 +67,7 @@ const routes: Record<string, React.LazyExoticComponent<() => JSX.Element>> = {
   '/repro-1501':                lazy(() => import('./routes/repro-1501')),
   '/repro-1506':                lazy(() => import('./routes/repro-1506')),
   '/repro-1612':                lazy(() => import('./routes/repro-1612')),
+  '/repro-1677':                lazy(() => import('./routes/repro-1677')),
 }
 
 export function Router() {

@@ -32,8 +32,8 @@ export function getSearchParamsSnapshotFromLocation(): URLSearchParams {
 
 export class ThrottledQueue {
   updateMap: UpdateMap = new Map()
-  // Flushed values kept readable until the adapter's search params match
-  // the URL for their key, or the URL no longer holds them (see `acknowledge`).
+  // Flushed values kept readable until a hook's adapter search params show
+  // them, or the URL no longer holds them (see `acknowledge`).
   flushedMap: UpdateMap = new Map()
   options: Required<AdapterOptions> = {
     history: 'replace',
@@ -83,30 +83,38 @@ export class ThrottledQueue {
   }
 
   // Adapters that update their search params in a transition can lag behind
-  // the URL, so flushed values stay readable until the adapter catches up,
-  // or until the URL changes to something else.
-  // Returns the keys whose dropped value differs from the adapter's,
-  // as hooks rendered with it need to sync again.
+  // the URL, so flushed values stay readable until a hook's adapter search
+  // params show them, or until the URL changes to something else.
+  // With key isolation, a hook's search params only hold the keys it watches,
+  // so other keys being absent doesn't mean they caught up: pass the hook's
+  // URL keys as `visibleKeys`, and leave it out when all keys are up to date.
+  // A key is dropped silently once a hook shows its flushed value: hooks
+  // rendering it get later changes from their adapter (assuming they share
+  // its state, which a hook mounting mid-update may not).
+  // Returns the keys dropped because the URL no longer holds their flushed
+  // value before a hook showed it. Hooks that rendered the queued value need
+  // to sync again, as their adapter may have no change to notify (eg: when
+  // the URL goes back to the value it still shows).
   acknowledge(
     adapterSearchParams: URLSearchParams,
+    visibleKeys?: string[],
     getSearchParamsSnapshot: () => URLSearchParams = getSearchParamsSnapshotFromLocation
   ): string[] {
     const urlSearchParams = getSearchParamsSnapshot()
     const changedKeys: string[] = []
-    this.flushedMap.forEach((query, key) => {
-      const adapterQuery = adapterSearchParams.getAll(key)
-      const urlQuery = urlSearchParams.getAll(key)
-      const flushedQuery = query === null ? [] : [query].flat()
+    for (const [key, query] of this.flushedMap) {
       if (
-        compareQuery(adapterQuery, urlQuery) ||
-        !compareQuery(flushedQuery, urlQuery)
+        (!visibleKeys || visibleKeys.includes(key)) &&
+        compareQuery([query ?? []].flat(), adapterSearchParams.getAll(key))
       ) {
         this.flushedMap.delete(key)
-        if (!compareQuery(adapterQuery, flushedQuery)) {
-          changedKeys.push(key)
-        }
+      } else if (
+        !compareQuery([query ?? []].flat(), urlSearchParams.getAll(key))
+      ) {
+        this.flushedMap.delete(key)
+        changedKeys.push(key)
       }
-    })
+    }
     return changedKeys
   }
 

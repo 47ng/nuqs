@@ -270,14 +270,19 @@ describe('throttle: acknowledgement of flushed values', () => {
 
   it('keeps a flushed value while the adapter search params lag behind the URL', async () => {
     const queue = await createQueueAwaitingAcknowledgement()
-    queue.acknowledge(new URLSearchParams(), url('?selected=item-1'))
+    queue.acknowledge(
+      new URLSearchParams(),
+      ['selected'],
+      url('?selected=item-1')
+    )
     expect(queue.getQueuedQuery('selected')).toBe('item-1')
   })
 
-  it('drops a flushed value once the adapter search params match the URL', async () => {
+  it('drops a flushed value once the adapter search params show it', async () => {
     const queue = await createQueueAwaitingAcknowledgement()
     const changed = queue.acknowledge(
       new URLSearchParams('?selected=item-1'),
+      ['selected'],
       url('?selected=item-1')
     )
     expect(queue.getQueuedQuery('selected')).toBeUndefined()
@@ -288,6 +293,7 @@ describe('throttle: acknowledgement of flushed values', () => {
     const queue = await createQueueAwaitingAcknowledgement()
     const changed = queue.acknowledge(
       new URLSearchParams('?selected=other'),
+      ['selected'],
       url('?selected=other')
     )
     expect(queue.getQueuedQuery('selected')).toBeUndefined()
@@ -298,6 +304,7 @@ describe('throttle: acknowledgement of flushed values', () => {
     const queue = await createQueueAwaitingAcknowledgement()
     const changed = queue.acknowledge(
       new URLSearchParams(),
+      ['selected'],
       url('?selected=other')
     )
     expect(queue.getQueuedQuery('selected')).toBeUndefined()
@@ -311,11 +318,13 @@ describe('throttle: acknowledgement of flushed values', () => {
     queue.push({ key: 'page', query: '2', options: {} })
     queue.acknowledge(
       new URLSearchParams('?selected=item-1'),
+      ['selected'],
       url('?selected=item-2')
     )
     expect(queue.getQueuedQuery('selected')).toBe('item-2')
     queue.acknowledge(
       new URLSearchParams('?selected=item-2'),
+      ['selected'],
       url('?selected=item-2')
     )
     expect(queue.getQueuedQuery('selected')).toBeUndefined()
@@ -326,10 +335,15 @@ describe('throttle: acknowledgement of flushed values', () => {
     queue.push({ key: 'tags', query: ['a', 'b'], options: {} })
     await flush(queue)
     queue.push({ key: 'page', query: '2', options: {} })
-    queue.acknowledge(new URLSearchParams('?tags=a'), url('?tags=a&tags=b'))
+    queue.acknowledge(
+      new URLSearchParams('?tags=a'),
+      ['tags'],
+      url('?tags=a&tags=b')
+    )
     expect(queue.getQueuedQuery('tags')).toEqual(['a', 'b'])
     const changed = queue.acknowledge(
       new URLSearchParams('?tags=a&tags=b'),
+      ['tags'],
       url('?tags=a&tags=b')
     )
     expect(queue.getQueuedQuery('tags')).toBeUndefined()
@@ -342,6 +356,7 @@ describe('throttle: acknowledgement of flushed values', () => {
     queue.push({ key: 'page', query: '2', options: {} })
     const changed = queue.acknowledge(
       new URLSearchParams(),
+      ['filter', 'selected'],
       url('?selected=item-1')
     )
     expect(queue.getQueuedQuery('filter')).toBeUndefined()
@@ -349,10 +364,92 @@ describe('throttle: acknowledgement of flushed values', () => {
     expect(changed).toEqual([])
   })
 
+  // Regression for https://github.com/47ng/nuqs/issues/1677
+  it('keeps a cleared key until a hook watching it catches up', async () => {
+    const queue = new ThrottledQueue()
+    queue.push({ key: 'selected', query: null, options: {} })
+    await flush(queue)
+    queue.push({ key: 'filter', query: 'x', options: {} })
+    // Key isolation leaves `selected` out of the search params of other hooks
+    const unwatched = queue.acknowledge(
+      new URLSearchParams(),
+      ['filter'],
+      url('')
+    )
+    expect(queue.getQueuedQuery('selected')).toBeNull()
+    expect(unwatched).toEqual([])
+    queue.acknowledge(
+      new URLSearchParams('?selected=old'),
+      ['selected'],
+      url('')
+    )
+    expect(queue.getQueuedQuery('selected')).toBeNull()
+    const watched = queue.acknowledge(
+      new URLSearchParams(),
+      ['selected'],
+      url('')
+    )
+    expect(queue.getQueuedQuery('selected')).toBeUndefined()
+    expect(watched).toEqual([])
+  })
+
+  it('drops and reports an unwatched key once the URL no longer holds its value', async () => {
+    const queue = await createQueueAwaitingAcknowledgement()
+    const changed = queue.acknowledge(
+      new URLSearchParams(),
+      ['filter'],
+      url('?selected=other')
+    )
+    expect(queue.getQueuedQuery('selected')).toBeUndefined()
+    expect(changed).toEqual(['selected'])
+  })
+
+  it('drops and reports an unwatched cleared key once the URL holds a value again', async () => {
+    const queue = new ThrottledQueue()
+    queue.push({ key: 'selected', query: null, options: {} })
+    await flush(queue)
+    queue.push({ key: 'filter', query: 'x', options: {} })
+    const changed = queue.acknowledge(
+      new URLSearchParams(),
+      ['filter'],
+      url('?selected=old')
+    )
+    expect(queue.getQueuedQuery('selected')).toBeUndefined()
+    expect(changed).toEqual(['selected'])
+  })
+
+  it('does not report a watched key whose adapter still shows the flushed value', async () => {
+    const queue = await createQueueAwaitingAcknowledgement()
+    const changed = queue.acknowledge(
+      new URLSearchParams('?selected=item-1'),
+      ['selected'],
+      url('?selected=other')
+    )
+    expect(queue.getQueuedQuery('selected')).toBeUndefined()
+    expect(changed).toEqual([])
+  })
+
+  it('lets any hook drop a key when its adapter shows all keys', async () => {
+    const queue = new ThrottledQueue()
+    queue.push({ key: 'selected', query: null, options: {} })
+    await flush(queue)
+    queue.push({ key: 'filter', query: 'x', options: {} })
+    // Without `visibleKeys`, the adapter search params hold every key
+    queue.acknowledge(new URLSearchParams('?selected=old'), undefined, url(''))
+    expect(queue.getQueuedQuery('selected')).toBeNull()
+    const changed = queue.acknowledge(
+      new URLSearchParams('?filter=x'),
+      undefined,
+      url('?filter=x')
+    )
+    expect(queue.getQueuedQuery('selected')).toBeUndefined()
+    expect(changed).toEqual([])
+  })
+
   it('does not drop queued values that were not flushed yet', () => {
     const queue = new ThrottledQueue()
     queue.push({ key: 'selected', query: 'item-1', options: {} })
-    queue.acknowledge(new URLSearchParams(), url(''))
+    queue.acknowledge(new URLSearchParams(), ['selected'], url(''))
     expect(queue.getQueuedQuery('selected')).toBe('item-1')
   })
 

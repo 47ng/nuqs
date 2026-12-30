@@ -17,13 +17,13 @@ export function compareArrays<T>(
 }
 
 export function compareQuery<T extends Query>(
-  a: T | null,
-  b: T | null
+  a: T | null | undefined,
+  b: T | null | undefined
 ): boolean {
   if (a === b) {
     return true // Referentially stable
   }
-  if (a === null || b === null) {
+  if (!a || !b) {
     return false
   }
   // we expect either strings or arrays, not a mix of both

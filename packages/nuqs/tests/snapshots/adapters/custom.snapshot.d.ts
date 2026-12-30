@@ -9,6 +9,7 @@ export type unstable_AdapterInterface = {
   getSearchParamsSnapshot?: () => URLSearchParams;
   rateLimitFactor?: number;
   autoResetQueueOnUpdate?: boolean;
+  keyIsolation?: boolean;
 };
 export type unstable_AdapterOptions = Pick<Options, "history" | "scroll" | "shallow">;
 export type unstable_UpdateUrlFunction = (_: URLSearchParams, _: Required<AdapterOptions>) => void | Promise<void>;

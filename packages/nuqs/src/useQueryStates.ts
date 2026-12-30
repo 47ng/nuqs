@@ -96,23 +96,24 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   const cachedKeyMapRef = useRef(keyMap)
   const cachedKeyMap = cachedKeyMapRef.current
   const stableKeyMap =
-    JSON.stringify(Object.entries(cachedKeyMap), omitDefaultValue) ===
+    cachedKeyMap === keyMap ||
+    (JSON.stringify(Object.entries(cachedKeyMap), omitDefaultValue) ===
       JSON.stringify(Object.entries(keyMap), omitDefaultValue) &&
-    Object.entries(keyMap).every(([key, parser]) => {
-      if (cachedKeyMap[key]?.startTransition !== parser.startTransition) {
-        return false
-      }
-      const previousDefault = cachedKeyMap[key]?.defaultValue
-      const currentDefault = parser.defaultValue
-      if (Object.is(previousDefault, currentDefault)) {
-        return true
-      }
-      return (
-        previousDefault !== undefined &&
-        currentDefault !== undefined &&
-        parser.eq?.(previousDefault, currentDefault) === true
-      )
-    })
+      Object.entries(keyMap).every(([key, parser]) => {
+        if (cachedKeyMap[key]?.startTransition !== parser.startTransition) {
+          return false
+        }
+        const previousDefault = cachedKeyMap[key]?.defaultValue
+        const currentDefault = parser.defaultValue
+        if (Object.is(previousDefault, currentDefault)) {
+          return true
+        }
+        return (
+          previousDefault !== undefined &&
+          currentDefault !== undefined &&
+          parser.eq?.(previousDefault, currentDefault) === true
+        )
+      }))
       ? cachedKeyMap
       : keyMap
   cachedKeyMapRef.current = stableKeyMap
@@ -262,11 +263,18 @@ export function useQueryStates<KeyMap extends UseQueryStatesKeysMap>(
   // leaves `searchParamsSyncKey` unchanged, so without it the recorded pathname
   // would stay frozen on the previous route and wrongly gate off the next
   // render-time reconcile there (a stale frame until the next URL change, #1273).
-  // It also lets the queue drop flushed values once the adapter shows them (#1612).
+  // It also lets the queue drop flushed values once the adapter shows them
+  // (#1612), and syncs hooks on keys whose flushed value the URL no longer holds.
+  // With key isolation (the default), the adapter only shows this hook's URL
+  // keys, so only those can be confirmed here (#1677).
   useEffect(() => {
     committedPathnameRef.current = adapter.pathname ?? location.pathname
     globalThrottleQueue
-      .acknowledge(initialSearchParams, adapter.getSearchParamsSnapshot)
+      .acknowledge(
+        initialSearchParams,
+        adapter.keyIsolation === false ? undefined : urlKeyList,
+        adapter.getSearchParamsSnapshot
+      )
       .forEach(key => debounceController.queuedQuerySync.emit(key))
     reconcile()
   }, [searchParamsSyncKey, adapter.pathname])

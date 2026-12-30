@@ -1,9 +1,11 @@
 import React, { act, type ReactNode } from 'react'
-import { hydrateRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { parseAsString } from '../parsers'
 import { useQueryState } from '../useQueryState'
+import type { UrlKeys } from '../defs'
+import { useQueryStates } from '../useQueryStates'
 import { NuqsAdapter } from './react'
 
 declare global {
@@ -175,6 +177,47 @@ describe('adapters/react: serverSearch', () => {
       expect(textContent('b')).toBe('3')
     } finally {
       await cleanup()
+    }
+  })
+})
+
+describe('adapters/react: watched keys', () => {
+  const initialUrl = location.href
+  afterEach(() => {
+    history.replaceState(null, '', initialUrl)
+  })
+  const pairParsers = { x: parseAsString, y: parseAsString }
+  function Pair({ urlKeys }: { urlKeys: UrlKeys<typeof pairParsers> }) {
+    const [{ x, y }] = useQueryStates(pairParsers, { urlKeys })
+    return <span data-testid="pair">{`${x}|${y}`}</span>
+  }
+
+  it('re-filters when the watched keys change without a URL change', async () => {
+    // Joined with a comma, both key lists would read `a,b,c`
+    history.replaceState(null, '', '?a%2Cb=1&c=2&a=3&b%2Cc=4')
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(() =>
+        root.render(
+          <NuqsAdapter>
+            <Pair urlKeys={{ x: 'a,b', y: 'c' }} />
+          </NuqsAdapter>
+        )
+      )
+      expect(container.textContent).toBe('1|2')
+      await act(() =>
+        root.render(
+          <NuqsAdapter>
+            <Pair urlKeys={{ x: 'a', y: 'b,c' }} />
+          </NuqsAdapter>
+        )
+      )
+      expect(container.textContent).toBe('3|4')
+    } finally {
+      await act(() => root.unmount())
+      container.remove()
     }
   })
 })

@@ -1,50 +1,44 @@
 import { error } from './errors'
 
+// Characters encoded in keys (see https://github.com/47ng/nuqs/issues/599):
+// - `&` and `=`, which would start a new pair or split the key from its value
+// - `#`, which would end the query string and start the fragment
+// - `+`, which would be decoded as a space
+// - `?`, encoded as a precaution (it is legal inside a query)
+// Unlike values, `%`, spaces and quotes are left as-is in keys.
+const unsafeKeyCharacters = /[#&+=?]/g
+// Characters encoded in values, everything else is kept readable:
+// - `%` so it isn't decoded as part of an escape sequence (eg: `%41` -> `A`)
+// - `+` so it doesn't read as an encoded space, and spaces become `+`
+// - `#` and `&`, which would end the query string or start a new pair
+// - `"'<>` and backticks, which break URL detection on some platforms
+//   and would drop the tail end of the query string
+// - C0 control characters (U+0000 to U+001F)
+const unsafeValueCharacters = /[\x00-\x1F "#%&'+<>`]/g
+
+function encodeValueCharacter(char: string): string {
+  // encodeURIComponent leaves `'` alone, so it is encoded by hand.
+  return char === ' ' ? '+' : char === "'" ? '%27' : encodeURIComponent(char)
+}
+
 export function renderQueryString(search: URLSearchParams): string {
   if (search.size === 0) {
     return ''
   }
-  const query: string[] = []
+  let queryString = ''
   for (const [key, value] of search.entries()) {
-    // Replace disallowed characters in keys,
-    // see https://github.com/47ng/nuqs/issues/599
-    const safeKey = key
-      .replace(/#/g, '%23')
-      .replace(/&/g, '%26')
-      .replace(/\+/g, '%2B')
-      .replace(/=/g, '%3D')
-      .replace(/\?/g, '%3F')
-    query.push(`${safeKey}=${encodeQueryValue(value)}`)
+    queryString +=
+      (queryString ? '&' : '?') +
+      key.replace(unsafeKeyCharacters, encodeURIComponent) +
+      '=' +
+      encodeQueryValue(value)
   }
-  const queryString = '?' + query.join('&')
   warnIfURLIsTooLong(queryString)
   return queryString
 }
 
 export function encodeQueryValue(input: string): string {
-  return (
-    input
-      // Encode existing % signs first to avoid appearing
-      // as an incomplete escape sequence:
-      .replace(/%/g, '%25')
-      // Note: spaces are encoded as + in RFC 3986,
-      // so we pre-encode existing + signs to avoid confusion
-      // before converting spaces to + signs.
-      .replace(/\+/g, '%2B')
-      .replace(/ /g, '+')
-      // Encode other URI-reserved characters
-      .replace(/#/g, '%23')
-      .replace(/&/g, '%26')
-      // Encode characters that break URL detection on some platforms
-      // and would drop the tail end of the querystring:
-      .replace(/"/g, '%22')
-      .replace(/'/g, '%27')
-      .replace(/`/g, '%60')
-      .replace(/</g, '%3C')
-      .replace(/>/g, '%3E')
-      // Encode invisible ASCII control characters
-      .replace(/[\x00-\x1F]/g, char => encodeURIComponent(char))
-  )
+  return input.replace(unsafeValueCharacters, encodeValueCharacter)
 }
 
 // Note: change error documentation (NUQS-414) when changing this value.

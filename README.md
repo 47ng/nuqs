@@ -303,7 +303,7 @@ useQueryState('darkMode', parseAsBoolean)
 useQueryState('after', parseAsTimestamp) // state is a Date
 useQueryState('date', parseAsIsoDateTime) // state is a Date
 useQueryState('array', parseAsArrayOf(parseAsInteger)) // state is number[]
-useQueryState('json', parseAsJson<Point>()) // state is a Point
+useQueryState('json', parseAsJson(pointSchema)) // state is a Point (validated by a schema, eg: Zod)
 
 // Enums (string-based only)
 enum Direction {

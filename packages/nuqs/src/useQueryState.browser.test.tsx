@@ -167,6 +167,73 @@ describe('useQueryState: referential equality', () => {
   })
 })
 
+describe('useQueryState: key map updates', () => {
+  const arrayParser = parseAsArrayOf(parseAsString)
+  const arrayParserWithDefault = arrayParser.withDefault(['a'])
+
+  it('picks up a default value added after mount', async () => {
+    const { result, rerender } = await renderHook(
+      (withDefault: boolean = false) =>
+        useQueryState('a', withDefault ? arrayParserWithDefault : arrayParser),
+      { wrapper: withNuqsTestingAdapter() }
+    )
+    expect(result.current[0]).toBeNull()
+    await rerender(true)
+    expect(result.current[0]).toEqual(['a'])
+  })
+
+  it('drops a default value removed after mount', async () => {
+    const { result, rerender } = await renderHook(
+      (withDefault: boolean = true) =>
+        useQueryState('a', withDefault ? arrayParserWithDefault : arrayParser),
+      { wrapper: withNuqsTestingAdapter() }
+    )
+    expect(result.current[0]).toEqual(['a'])
+    await rerender(false)
+    expect(result.current[0]).toBeNull()
+  })
+
+  it('applies a functional update to the current value', async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>()
+    const { result, act } = await renderHook(
+      () => useQueryState('a', parseAsString.withDefault('default')),
+      {
+        wrapper: withNuqsTestingAdapter({ searchParams: '?a=x', onUrlUpdate })
+      }
+    )
+    await act(() => result.current[1](old => old + 'y'))
+    expect(result.current[0]).toBe('xy')
+    expect(onUrlUpdate.mock.calls[0]![0].queryString).toBe('?a=xy')
+  })
+
+  it('lets call-level options override hook-level ones in a functional update', async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>()
+    const { result, act } = await renderHook(
+      () =>
+        useQueryState(
+          'count',
+          parseAsInteger
+            .withDefault(0)
+            .withOptions({ shallow: false, scroll: false })
+        ),
+      {
+        wrapper: withNuqsTestingAdapter({
+          searchParams: '?count=3',
+          onUrlUpdate
+        })
+      }
+    )
+    await act(() =>
+      result.current[1](count => count + 1, { shallow: true, scroll: true })
+    )
+    expect(onUrlUpdate).toHaveBeenCalledOnce()
+    const { queryString, options } = onUrlUpdate.mock.calls[0]![0]
+    expect(queryString).toBe('?count=4')
+    expect(options.shallow).toBe(true)
+    expect(options.scroll).toBe(true)
+  })
+})
+
 describe('useQueryState: clearOnDefault', () => {
   it('honors clearOnDefault: true by default', async () => {
     const onUrlUpdate = vi.fn<OnUrlUpdateFunction>()

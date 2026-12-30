@@ -163,7 +163,8 @@ export function useNuqsNextAppRouterAdapter(): AdapterInterface {
     pathname,
     updateUrl,
     rateLimitFactor: NUM_HISTORY_CALLS_PER_UPDATE,
-    autoResetQueueOnUpdate: false
+    autoResetQueueOnUpdate: false,
+    keyIsolation: false
   }
 }
 

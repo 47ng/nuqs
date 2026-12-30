@@ -158,6 +158,25 @@ describe('url-encoding/renderQueryString', () => {
     expect(console.warn).toHaveBeenCalledTimes(1)
     console.warn = warn
   })
+  test('does not warn for a short URL', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    renderQueryString(new URLSearchParams('a=b'))
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+  test('does not warn for a URL of exactly the maximum length', () => {
+    const url = new URL(location.href)
+    url.search = '?a='
+    const search = new URLSearchParams()
+    search.set('a', 'a'.repeat(2000 - url.href.length))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    renderQueryString(search)
+    expect(warn).not.toHaveBeenCalled()
+    search.set('a', 'a'.repeat(2001 - url.href.length))
+    renderQueryString(search)
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+  })
 })
 
 test.skip('encodeURI vs encodeURIComponent vs custom encoding', () => {

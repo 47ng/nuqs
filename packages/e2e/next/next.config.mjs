@@ -19,9 +19,10 @@ const config = {
   experimental: {
     clientRouterFilter: false,
     serverSourceMaps: true,
-    // next ≤16.2.x: type-checks via TS JS API (not in typescript@^7.0.0, will ship in 7.1)
-    // next  16.3.0: new default = type-checks via `tsc` CLI.
-    // When `typescript@7.1.x` lands, we can remove this option & the typescript6 bridge.
+    // Older Next.js versions in CI require the legacy compiler API at
+    // typescript/lib/typescript.js, which TypeScript 7.1's API doesn't provide.
+    // Keep Next.js 16.3+ on that path too because the TypeScript 6 bridge
+    // exposes tsc6 instead of the tsc binary its CLI checker expects.
     useTypeScriptCli: false
   },
   transpilePackages: ['e2e-shared'],

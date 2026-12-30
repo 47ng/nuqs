@@ -117,3 +117,24 @@ export declare const parseAsIsoDateTime: SingleParserBuilder<Date>;
 export declare const parseAsString: SingleParserBuilder<string>;
 export declare const parseAsTimestamp: SingleParserBuilder<Date>;
 // #endregion
+
+// #region Referenced (internal)
+type Base = string | URLSearchParams | URL;
+type inferParserRecordType<Map extends Record<string, GenericParserBuilder<any>>> = { [Key in keyof Map]: inferSingleParserType<Map[Key]>; } & {};
+type inferSingleParserType<Parser> = Parser extends GenericParserBuilder<infer Value> & {
+  defaultValue: infer Value;
+} ? Value : Parser extends GenericParserBuilder<infer Value> ? Value | null : never;
+type KeyMapValue<Type> = GenericParser<Type> & Options & {
+  defaultValue?: Type;
+};
+type LoaderFunctionOptions = {
+  strict?: boolean;
+};
+type MaybePartial<Condition, Type> = Condition extends true ? Partial<Type> : Type;
+type Require<T, Keys extends keyof T> = Pick<Required<T>, Keys> & Omit<T, Keys>;
+type SerializeFunction<Parsers extends ParserMap, BaseType extends Base = Base, Return = string> = {
+  (_: Partial<Nullable<inferParserType<Parsers>>>): Return;
+  (_: BaseType, _: Partial<Nullable<inferParserType<Parsers>>> | null): Return;
+};
+type UpdaterFn<T extends UseQueryStatesKeysMap> = (_: Values<T>) => Partial<Nullable<Values<T>>> | null;
+// #endregion

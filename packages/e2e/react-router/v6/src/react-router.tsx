@@ -91,6 +91,7 @@ const router = createBrowserRouter(
       <Route path="repro-1444"                lazy={load(import('./routes/repro-1444'))} />
       <Route path="repro-1501/*"              lazy={load(import('./routes/repro-1501'))} />
       <Route path="repro-1612"                lazy={load(import('./routes/repro-1612'))} />
+      <Route path="repro-1677"                lazy={load(import('./routes/repro-1677'))} />
     </Route>
   ))
 

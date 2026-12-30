@@ -3,8 +3,7 @@ import { compareQuery } from '../../lib/compare'
 
 export function applyChange(
   newValue: URLSearchParams,
-  keys: string[],
-  copy: boolean
+  keys: string[]
 ): (oldValue: URLSearchParams) => URLSearchParams {
   return (oldValue: URLSearchParams) => {
     const hasChanged =
@@ -17,7 +16,7 @@ export function applyChange(
       debug(22, keys.join(','), oldValue)
       return oldValue
     }
-    const filtered = filterSearchParams(newValue, keys, copy)
+    const filtered = filterSearchParams(newValue, keys)
     debug(23, keys.join(','), oldValue, filtered)
     return filtered
   }
@@ -25,16 +24,15 @@ export function applyChange(
 
 export function filterSearchParams(
   search: URLSearchParams,
-  keys: string[],
-  copy: boolean
+  keys: string[]
 ): URLSearchParams {
   if (keys.length === 0) {
     return search
   }
-  const filtered = copy ? new URLSearchParams(search) : search
-  for (const key of Array.from(search.keys())) {
-    if (!keys.includes(key)) {
-      filtered.delete(key)
+  const filtered = new URLSearchParams()
+  for (const [key, value] of search) {
+    if (keys.includes(key)) {
+      filtered.append(key, value)
     }
   }
   return filtered

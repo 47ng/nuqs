@@ -10,10 +10,8 @@ import { describe, expect, it } from 'vitest'
 // Update the snapshots when changing the API
 // with `pnpm build && pnpm test:unit -u`
 // (and adjust the documentation accordingly).
-// Limitation: types referenced in signatures but not exported
-// (eg: LimitUrlUpdates) appear by name only, without their declaration,
-// so changes to their shape don't surface here;
-// behavioral coverage for those lives in tests/*.test-d.ts.
+// tsnapi also snapshots internal types directly referenced by public signatures.
+// Deeper references still rely on the type tests in tests/*.test-d.ts.
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 const distRoot = join(packageRoot, 'dist')

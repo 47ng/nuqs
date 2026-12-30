@@ -1937,3 +1937,26 @@ describe('useQueryStates: transition lane feedback', () => {
     expect(renders[1]).toBe('B')
   })
 })
+
+describe('useQueryStates: key map comparison', () => {
+  it('skips the structural comparison when given the same key map object', async () => {
+    // The comparison serializes every enumerable parser property, so a getter
+    // that nothing else reads counts how many times it ran.
+    let comparisons = 0
+    const keyMap = {
+      count: {
+        ...parseAsInteger,
+        get probe() {
+          comparisons++
+          return 0
+        }
+      }
+    }
+    const { rerender } = await renderHook(() => useQueryStates(keyMap), {
+      wrapper: withNuqsTestingAdapter()
+    })
+    comparisons = 0
+    await rerender()
+    expect(comparisons).toBe(0)
+  })
+})

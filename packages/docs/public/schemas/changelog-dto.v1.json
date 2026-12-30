@@ -19,13 +19,9 @@
                 "maximum": 9007199254740991
               },
               "type": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
+                "type": [
+                  "string",
+                  "null"
                 ]
               },
               "breaking": {
@@ -79,13 +75,9 @@
                 "pattern": "^[0-9a-f]{7,40}$"
               },
               "type": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
+                "type": [
+                  "string",
+                  "null"
                 ]
               },
               "breaking": {
