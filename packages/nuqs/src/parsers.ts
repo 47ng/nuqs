@@ -418,7 +418,10 @@ export function parseAsNumberLiteral<const Literal extends number>(
 ): SingleParserBuilder<Literal> {
   return createParser({
     parse: (query: string) => {
-      const asConst = parseFloat(query) as unknown as Literal
+      if (query.trim() === '') {
+        return null
+      }
+      const asConst = Number(query) as unknown as Literal
       if (validValues.includes(asConst)) {
         return asConst
       }
