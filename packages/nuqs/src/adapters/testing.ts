@@ -127,6 +127,8 @@ export function NuqsTestingAdapter({
   }, [renderedInitialSearchParams])
   const useAdapter = (): AdapterInterface => ({
     searchParams,
+    // Without it, hooks read the global `location`, which tests may not have (#1689).
+    pathname: '/',
     updateUrl,
     getSearchParamsSnapshot,
     rateLimitFactor,
