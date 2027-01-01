@@ -84,6 +84,70 @@ function patchHistory() {
   markHistoryAsPatched('next/app')
 }
 
+type NavigationClickEvent = Pick<
+  MouseEvent,
+  'button' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'defaultPrevented'
+>
+type NavigationAnchor = {
+  href: string
+  target: string
+  download?: boolean | string
+}
+
+// A plain primary-button click on a same-origin anchor is about to
+// start a router navigation. Modified/middle clicks, new-tab and
+// download links, and cross-origin links do not navigate this page.
+export function isNavigationClick(
+  event: NavigationClickEvent,
+  anchor: NavigationAnchor | null,
+  origin: string
+): boolean {
+  if (
+    !anchor ||
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    (anchor.target && anchor.target !== '_self') ||
+    anchor.download
+  ) {
+    return false
+  }
+  try {
+    return new URL(anchor.href, origin).origin === origin
+  } catch {
+    return false
+  }
+}
+
+function onNavigationClick(event: MouseEvent) {
+  const target = event.target
+  const anchor =
+    target instanceof Element
+      ? target.closest<HTMLAnchorElement>('a[href]')
+      : null
+  if (
+    isNavigationClick(
+      event,
+      anchor
+        ? {
+            href: anchor.href,
+            target: anchor.target,
+            download: anchor.hasAttribute('download')
+          }
+        : null,
+      location.origin
+    )
+  ) {
+    // Capture phase runs before the router's click handler, so the
+    // pending write lands before the navigation starts instead of
+    // preempting it as a history restore (#1652).
+    globalThrottleQueue.flushPendingNow()
+  }
+}
+
 // Detect user navigation (clicking links, router calls)
 // and reset the queues when that happens.
 export function NavigationSpy() {
@@ -102,7 +166,11 @@ export function NavigationSpy() {
   useEffect(() => {
     patchHistory()
     window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
+    document.addEventListener('click', onNavigationClick, true)
+    return () => {
+      window.removeEventListener('popstate', onPopState)
+      document.removeEventListener('click', onNavigationClick, true)
+    }
   }, [])
   return null
 }

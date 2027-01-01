@@ -237,6 +237,32 @@ describe('throttle: Abort & reset logic', () => {
     await promise
     expect(queue.abort()).toEqual([])
   })
+  it('flushes a throttled update immediately on demand (#1652)', async () => {
+    const queue = new ThrottledQueue()
+    const adapter = createMockAdapter()
+    // Prime lastFlushedAt so the next flush is held by the throttle,
+    // like a second selection made within the rate-limit window.
+    queue.push({ key: 'view', query: 'a', options: {} })
+    const first = queue.flush(adapter)
+    vi.runAllTimers()
+    await first
+    queue.push({ key: 'view', query: 'b', options: {} })
+    const promise = queue.flush({ ...adapter, rateLimitFactor: 3 })
+    vi.advanceTimersByTime(1)
+    expect(adapter.updateUrl).toHaveBeenCalledTimes(1)
+    // A navigation starting now must not let the pending write land
+    // after it: flushing synchronously writes before it starts.
+    expect(queue.flushPendingNow()).toBe(true)
+    expect(adapter.updateUrl).toHaveBeenCalledTimes(2)
+    await expect(promise).resolves.toEqual(new URLSearchParams('?view=b'))
+    // The scheduled timer must not write a second time.
+    vi.runAllTimers()
+    expect(adapter.updateUrl).toHaveBeenCalledTimes(2)
+  })
+  it('reports no pending flush to run immediately when idle', () => {
+    const queue = new ThrottledQueue()
+    expect(queue.flushPendingNow()).toBe(false)
+  })
 })
 
 describe('throttle: acknowledgement of flushed values', () => {
