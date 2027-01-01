@@ -44,6 +44,7 @@ export class ThrottledQueue {
   transitions: TransitionSet = new Set()
   resolvers: Resolvers<URLSearchParams> | null = null
   controller: AbortController | null = null
+  scheduledFlush: (() => void) | null = null
   lastFlushedAt = 0
   resetQueueOnNextPush = false
 
@@ -143,6 +144,7 @@ export class ThrottledQueue {
     }
     this.resolvers = withResolvers<URLSearchParams>()
     const flushNow = () => {
+      this.scheduledFlush = null
       this.lastFlushedAt = performance.now()
       const [search, error] = this.applyPendingUpdates(
         {
@@ -179,11 +181,31 @@ export class ThrottledQueue {
         timeout(flushNow, flushInMs, this.controller!.signal)
       }
     }
+    this.scheduledFlush = flushNow
     timeout(runOnNextTick, 0, this.controller.signal)
     return this.resolvers.promise
   }
 
+  // Run a scheduled flush synchronously instead of waiting out the
+  // throttle. Adapters call this when a navigation is about to start:
+  // a write landing after it started can be turned into a history
+  // restore by the framework router, discarding the navigation
+  // (#1652). Writing first preserves the pending value for Back.
+  flushPendingNow(): boolean {
+    if (!this.resolvers || !this.scheduledFlush) {
+      return false
+    }
+    const flushNow = this.scheduledFlush
+    this.scheduledFlush = null
+    // Cancel the scheduled timers so the flush does not run twice.
+    this.controller?.abort()
+    this.controller = new AbortController()
+    flushNow()
+    return true
+  }
+
   abort(): string[] {
+    this.scheduledFlush = null
     this.controller?.abort()
     this.controller = new AbortController()
     // todo: Better abort handling
